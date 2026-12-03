@@ -332,27 +332,29 @@ impl PlayerInventory {
             .map(crate::stack_sizes::max_stack_size)
             .unwrap_or(64);
         // First try to stack with existing items
-        for i in 0..36 {
-            let slot = &self.slots[i];
+        for (i, slot) in self.slots.iter_mut().enumerate().take(36) {
             if slot.item.id == item.id
                 && slot.item.meta == item.meta
                 && slot.item.count < max_stack
                 && !slot.item.is_air()
             {
-                let space = max_stack - self.slots[i].item.count;
+                let space = max_stack - slot.item.count;
                 let add = item.count.min(space);
-                self.slots[i].item.count += add;
+                slot.item.count += add;
                 return Some(i);
             }
         }
 
         // Then find empty slot
-        for i in 0..36 {
-            if self.slots[i].item.is_air() {
-                let stack_id = self.next_stack_id();
-                self.slots[i] = ItemStackWrapper::new(item, stack_id);
-                return Some(i);
-            }
+        if let Some(i) = self
+            .slots
+            .iter()
+            .take(36)
+            .position(|slot| slot.item.is_air())
+        {
+            let stack_id = self.next_stack_id();
+            self.slots[i] = ItemStackWrapper::new(item, stack_id);
+            return Some(i);
         }
 
         None // Inventory full

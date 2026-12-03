@@ -115,7 +115,7 @@ pub struct CreateUserForm {
     role: String,
 }
 
-#[expect(
+#[allow(
     clippy::result_large_err,
     reason = "la `Response` axum est le rejet propagé tel quel par les handlers"
 )]
