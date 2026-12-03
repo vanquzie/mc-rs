@@ -14,6 +14,15 @@ use std::ops::{Deref, DerefMut};
 use mc_rs_raknet::protocol::datagram::Reliability;
 use mc_rs_raknet::RakNetServer;
 
+/// Transport qui porte un pair.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransportKind {
+    /// Client <= 1.26.51, session RakNet sur UDP.
+    RakNet,
+    /// Client >= 1.26.60, session NetherNet (WebRTC) sur TCP 19132.
+    NetherNet,
+}
+
 /// Transport d'envoi unique du serveur.
 pub struct Transport {
     raknet: RakNetServer,
@@ -37,6 +46,16 @@ impl Transport {
     ) {
         self.raknet
             .send_to_session(addr, payload, reliability, immediate);
+    }
+
+    /// Transport d'où vient `addr`.
+    ///
+    /// NetherNet n'est pas encore branché : tous les pairs sont RakNet, donc
+    /// cette fonction renvoie toujours [`TransportKind::RakNet`] aujourd'hui.
+    /// Elle prend déjà l'adresse pour que les appelants (logs, statistiques)
+    /// n'aient pas à changer quand la carte des pairs NetherNet existera.
+    pub fn kind(&self, _addr: &SocketAddr) -> TransportKind {
+        TransportKind::RakNet
     }
 }
 

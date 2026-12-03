@@ -3495,7 +3495,11 @@ fn process_peer_events(
         for event in pending_events {
             match event {
                 SessionEvent::Connected => {
-                    info!("[{}] RakNet session fully connected", addr);
+                    info!(
+                        "[{}] {:?} session fully connected",
+                        addr,
+                        transport.kind(&addr)
+                    );
                 }
                 SessionEvent::Packet(data) => {
                     // Extract data from connection (scoped borrow)
