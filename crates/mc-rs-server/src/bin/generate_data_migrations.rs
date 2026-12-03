@@ -411,6 +411,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     writeln!(out, "];")?;
     let palette_out = manifest_path("src/world/palette_migration_data.rs");
     fs::write(&palette_out, out)?;
+    format_generated(&palette_out);
     for t in &tables {
         println!(
             "palette {} : {} → {} états, {} complété(s) par schéma, {} repli(s) même nom, {} → air",
@@ -473,9 +474,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     writeln!(out, "];")?;
     let items_out = manifest_path("src/item_migration_data.rs");
     fs::write(&items_out, out)?;
+    format_generated(&items_out);
     println!("→ {}", items_out.display());
 
     Ok(())
+}
+
+/// `rustfmt` sur un fichier généré. Sans lui, chaque régénération produit un
+/// diff de plusieurs milliers de lignes au prochain `cargo fmt` (les tableaux
+/// de 16 valeurs par ligne ne sont pas la forme canonique).
+fn format_generated(path: &Path) {
+    let status = std::process::Command::new("rustfmt")
+        .arg("--edition")
+        .arg("2021")
+        .arg(path)
+        .status();
+    match status {
+        Ok(s) if s.success() => {}
+        Ok(s) => eprintln!("rustfmt {} : code {s}", path.display()),
+        Err(e) => eprintln!(
+            "rustfmt introuvable ({e}) : lancer `cargo fmt` avant de committer {}",
+            path.display()
+        ),
+    }
 }
 
 /// Nom de fichier seul : le chemin complet dépend de la machine.
