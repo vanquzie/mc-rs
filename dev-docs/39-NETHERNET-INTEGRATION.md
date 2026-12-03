@@ -43,37 +43,44 @@ du wrapper.
   (`connection/login.rs:212`) et l'activation de la clé dans `prepare_for_send`
   doivent être sautés pour ce transport ; le décryptage de `handle_raw_batch`
   reste inactif puisque `encryption == None`.
-- **RakNet reste pour les clients ≤ 1.26.51** : UDP 19133, signalisation
-  NetherNet sur TCP 19132, découverte UDP 7551.
+- **RakNet reste pour les clients ≤ 1.26.51** : UDP 19132, comme la
+  signalisation NetherNet sur TCP 19132 ; découverte UDP 7551. Un seul numéro à
+  ouvrir puisque les protocoles diffèrent.
 
 ## Façade `Transport` (faite)
 
 `crates/mc-rs-server/src/transport.rs` : enveloppe `RakNetServer`, redéfinit
-`send_to_session`, et délègue le reste (`accept`, `tick_sessions`,
-`recv_and_process`, `session_count`) par `Deref`. `main.rs` ne connaît plus que
-`transport`. Commit : `94d19a6`.
+`send_to_session`, et délègue le reste (`recv_and_process`, `tick_sessions`,
+`session_count`) par `Deref`. `main.rs` ne connaît plus que `transport`.
+Commits : `94d19a6` (façade), `34dc773` (crate), `aef6934` (NetherNet).
 
-## Étapes restantes, dans l'ordre
+`Transport::accept` sert NetherNet d'abord puis RakNet ; un `TransportPeer`
+porte `addr`, `event_rx` et `kind`. La tâche d'accept possède le `Server` et
+transmet les pairs établis par `mpsc`, comme RakNet. `remove_nether_peer`
+envoie `Close` au writer.
 
-1. **Config** : ajouter une section `[network]` (`nethernet`, `nethernet_port`,
-   `raknet_port`, `nethernet_discovery`) à `ServerConfig` (`config.rs:162`) ;
-   le port actuel est `[server].port` (`config.rs:348`).
-2. **Dépendance** : `netherlink = { path = "../../netherlink" }` dans
-   `crates/mc-rs-server/Cargo.toml`, et le bloc `[patch.crates-io]` `rtc` à la
-   racine du workspace (Cargo ignore le patch d'une dépendance).
-3. **État NetherNet dans la façade** : tâche possédant `netherlink::Server`,
-   `HashMap<SocketAddr, NetherPeer>`, canal d'événements par peer.
-4. **Entrée** : à l'accept NetherNet, créer la `Connection` et pousser
-   `SessionEvent::Packet(0xFE || batch)` dans le même circuit que RakNet.
-5. **Sortie** : `Transport::send_to_session` route vers le peer NetherNet
-   (retirer le `0xFE`, envoyer via `Peer::send`).
-6. **Login** : sauter `ServerToClientHandshake` sur ce transport.
-7. **Statut** : `ServerData` construit depuis `CURRENT_PROTOCOL` /
-   `MINECRAFT_VERSION`, poussé par `set_status` à chaque arrivée/départ.
+## Intégration (faite)
+
+1. **Config** : `[network]` (`nethernet`, `nethernet_discovery`) ; le port est
+   `[server].port`, partagé par les deux transports.
+2. **Dépendance** : sous-module `crates/mc-rs-nethernet` (dépôt publié
+   `vanquzie/mc-rs-nethernet`) et `[patch.crates-io]` `rtc` à la racine.
+3. **Entrée** : `SessionEvent::Packet(0xFE || batch)` dans le même circuit que
+   RakNet ; `Connection.transport` porte le type.
+4. **Sortie** : `send_to_session` retire le `0xFE` et pousse au `SessionSender`.
+5. **Login** : `handle_login` saute `ServerToClientHandshake` sur NetherNet et
+   enchaîne `LoginSuccess` + `ResourcePacksInfo`.
+6. **Statut** : `ServerData` construit depuis `CURRENT_PROTOCOL` /
+   `MINECRAFT_VERSION` au bind.
+
+Reste à faire : mettre `player_count` à jour via `Transport::set_status` à
+chaque arrivée/départ (aujourd'hui figé au démarrage).
 
 ## Validation
 
-- `cargo test -p mc-rs-server` : 1 258 verts (état actuel, façade seule).
-- `cargo clippy -p mc-rs-server --all-targets -- -D warnings` : propre.
-- Après branchement : client réel, `NetworkSettings` puis `Login`, et log
-  `run/logs/server.<date>.log`.
+- `cargo test -p mc-rs-server` : 1 258 verts ; clippy `-D warnings` propre.
+- Client réel 1.26.62.1 sur le PC : `RequestNetworkSettings` 2225, `Login`,
+  `ResourcePacks completed`, puis InGame.
+- Client réel via le serveur arm64 sur le téléphone (Termux, port 19132) :
+  apparaît dans la liste LAN et rejoint le monde.
+

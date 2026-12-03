@@ -60,19 +60,17 @@ client 1.26.50 ─────RakNet────> mc-rs-raknet ───batch─
 ### Configuration (`server.toml`)
 
 ```toml
-[network]
-nethernet = true
-nethernet_address = "0.0.0.0"
-nethernet_port = 19132       # TCP signalisation ; WebRTC utilise un port UDP éphémère
-nethernet_discovery = true   # UDP 7551
+[server]
+port = 19132                 # UDP RakNet et TCP NetherNet partagent ce numéro
 
-raknet = true
-raknet_port = 19133          # libère 19132 pour la signalisation TCP
+[network]
+nethernet = true             # écoute NetherNet (TCP)
+nethernet_discovery = true   # découverte LAN sur UDP 7551
 ```
 
-Les valeurs par défaut doivent démarrer sans édition ; si `nethernet` est actif
-et que RakNet demande encore 19132, décaler RakNet en 19133 avec un avertissement
-journalisé.
+Les valeurs par défaut démarrent sans édition. Deux transports de protocoles
+différents (UDP et TCP) peuvent écouter le même numéro : un seul port à ouvrir,
+un seul à retenir.
 
 ### Points de branchement
 
@@ -105,7 +103,7 @@ Cible : un `enum Transport { RakNet(..), NetherNet(netherlink::Peer) }` exposant
 | 19132 | TCP | signalisation HTTP(S) |
 | éphémère | UDP | données WebRTC |
 | 7551 | UDP | découverte LAN (optionnelle) |
-| 19133 | UDP | RakNet (anciens clients) |
+| 19132 | UDP | RakNet (anciens clients) |
 
 ## Prérequis de build
 
