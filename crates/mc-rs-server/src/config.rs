@@ -73,6 +73,10 @@ do_weather_cycle = false
 # Rayon de protection du spawn en blocs (0 = désactivé)
 spawn_protection = 16
 
+# Activer les succès. Bedrock compte les commandes comme une triche : avec les
+# succès activés, les commandes "/" sont coupées (les commandes "!" marchent).
+achievements = false
+
 [logging]
 # Dossier où sont écrits les fichiers de log
 directory = "logs"
@@ -402,6 +406,11 @@ pub struct GameplaySection {
     pub do_weather_cycle: bool,
     #[serde(default = "default_spawn_protection")]
     pub spawn_protection: i32,
+    /// Active les succès. Bedrock considère les commandes comme une triche :
+    /// quand ce drapeau est vrai, `commands_enabled` part à faux et les
+    /// commandes `/` sont coupées (les commandes `!` restent disponibles).
+    #[serde(default)]
+    pub achievements: bool,
 }
 
 /// Section `[network]` : ports et activation des transports.
@@ -434,6 +443,9 @@ pub struct ConnectionConfig {
     pub generator_id: i32, // 1=infinite, 2=flat for StartGame
     pub world_seed: u64,
     pub resource_pack_must_accept: bool,
+    /// Succès activés : force `achievements_disabled = false` et
+    /// `commands_enabled = false` dans StartGame.
+    pub achievements: bool,
 }
 
 /// Dossier d'un monde : `worlds/<name>`. Tout ce qui appartient au monde y est rangé (chunks, `level.dat.json`,
@@ -555,6 +567,7 @@ impl Default for GameplaySection {
             do_daylight_cycle: true,
             do_weather_cycle: false,
             spawn_protection: default_spawn_protection(),
+            achievements: false,
         }
     }
 }
@@ -712,6 +725,7 @@ impl ServerConfig {
             },
             world_seed,
             resource_pack_must_accept: self.resource_pack.must_accept,
+            achievements: self.gameplay.achievements,
         })
     }
 }

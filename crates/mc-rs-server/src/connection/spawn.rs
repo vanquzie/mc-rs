@@ -153,6 +153,13 @@ impl Connection {
         start_game.difficulty = self.current_difficulty;
         start_game.world_name = self.config.world_name.clone();
         start_game.generator = self.config.generator_id;
+        // Succès (config `[gameplay] achievements`). Bedrock traite les
+        // commandes comme une triche : activer les succès exige de couper
+        // `commands_enabled`, sinon le client affiche « succès désactivés ».
+        if self.config.achievements {
+            start_game.achievements_disabled = false;
+            start_game.commands_enabled = false;
+        }
         // Spawn dans la dimension restaurée (ex. reconnexion dans le Nether/End).
         start_game.dimension = self.current_dimension;
         // Règles de jeu courantes, sous leurs noms réseau (BDS en envoie 39).
