@@ -6,6 +6,7 @@ members = [
     "crates/mc-rs-crypto",
     "crates/mc-rs-command",
     "crates/mc-rs-nbt",
+    "crates/mc-rs-nethernet",
     "crates/mc-rs-webui",
     "crates/mc-rs-server",
     "crates/mc-rs-sim",
@@ -37,3 +38,23 @@ ctr = "0.9"
 cfb8 = "0.8"
 zip = { version = "0.6", default-features = false, features = ["deflate"] }
 include_dir = "0.7"
+
+# mc-rs-nethernet pins the rtc crates to Cinnabar's fork. Cargo only reads the
+# [patch] section of the workspace root, so it must be repeated here.
+[patch.crates-io]
+rtc = { git = "https://github.com/cinnabar-mc/rtc", rev = "5a323bcfd10a399f603cb6212ab1efde7eb8e971" }
+rtc-crypto = { git = "https://github.com/cinnabar-mc/rtc", rev = "5a323bcfd10a399f603cb6212ab1efde7eb8e971" }
+rtc-datachannel = { git = "https://github.com/cinnabar-mc/rtc", rev = "5a323bcfd10a399f603cb6212ab1efde7eb8e971" }
+rtc-dtls = { git = "https://github.com/cinnabar-mc/rtc", rev = "5a323bcfd10a399f603cb6212ab1efde7eb8e971" }
+rtc-ice = { git = "https://github.com/cinnabar-mc/rtc", rev = "5a323bcfd10a399f603cb6212ab1efde7eb8e971" }
+rtc-interceptor = { git = "https://github.com/cinnabar-mc/rtc", rev = "5a323bcfd10a399f603cb6212ab1efde7eb8e971" }
+rtc-media = { git = "https://github.com/cinnabar-mc/rtc", rev = "5a323bcfd10a399f603cb6212ab1efde7eb8e971" }
+rtc-mdns = { git = "https://github.com/cinnabar-mc/rtc", rev = "5a323bcfd10a399f603cb6212ab1efde7eb8e971" }
+rtc-rtcp = { git = "https://github.com/cinnabar-mc/rtc", rev = "5a323bcfd10a399f603cb6212ab1efde7eb8e971" }
+rtc-rtp = { git = "https://github.com/cinnabar-mc/rtc", rev = "5a323bcfd10a399f603cb6212ab1efde7eb8e971" }
+rtc-sctp = { git = "https://github.com/cinnabar-mc/rtc", rev = "5a323bcfd10a399f603cb6212ab1efde7eb8e971" }
+rtc-sdp = { git = "https://github.com/cinnabar-mc/rtc", rev = "5a323bcfd10a399f603cb6212ab1efde7eb8e971" }
+rtc-shared = { git = "https://github.com/cinnabar-mc/rtc", rev = "5a323bcfd10a399f603cb6212ab1efde7eb8e971" }
+rtc-srtp = { git = "https://github.com/cinnabar-mc/rtc", rev = "5a323bcfd10a399f603cb6212ab1efde7eb8e971" }
+rtc-stun = { git = "https://github.com/cinnabar-mc/rtc", rev = "5a323bcfd10a399f603cb6212ab1efde7eb8e971" }
+rtc-turn = { git = "https://github.com/cinnabar-mc/rtc", rev = "5a323bcfd10a399f603cb6212ab1efde7eb8e971" }

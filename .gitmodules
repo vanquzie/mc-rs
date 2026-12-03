@@ -1,0 +1,3 @@
+[submodule "crates/mc-rs-nethernet"]
+	path = crates/mc-rs-nethernet
+	url = https://github.com/vanquzie/mc-rs-nethernet.git
