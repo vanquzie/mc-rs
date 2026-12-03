@@ -3,7 +3,7 @@
 ## Projet
 
 Réécriture complète de PocketMine-MP (serveur Minecraft Bedrock PHP) en Rust.
-Protocol version 2193 (Minecraft Bedrock 1.26.51). Source unique : `CURRENT_PROTOCOL` /
+Protocol version 2225 (Minecraft Bedrock 1.26.60 à 1.26.66). Source unique : `CURRENT_PROTOCOL` /
 `MINECRAFT_VERSION` dans `crates/mc-rs-proto/src/lib.rs` (ne jamais recopier la valeur ailleurs).
 
 ## Référence
