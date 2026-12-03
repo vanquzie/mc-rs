@@ -1,7 +1,7 @@
 # 38 — Transport NetherNet (clients 1.26.60+)
 
-> Statut : conception. Aucun code dans mc-rs. La bibliothèque de transport et sa
-> documentation vivent hors de ce dépôt, dans le projet **`netherlink`**.
+> Statut : `netherlink` implémenté et testé (handshakes LAN et HTTP réels) ;
+> aucun code dans mc-rs. Documentation du wrapper : dépôt **`netherlink`**.
 
 ## Constat
 
@@ -93,8 +93,9 @@ Cible : un `enum Transport { RakNet(..), NetherNet(netherlink::Peer) }` exposant
 - **Compression inchangée** : toujours pilotée par `NetworkSettings`.
 - **Login inchangé** : l'identité du joueur vient du paquet Login, pas du
   transport.
-- **Statut unique** : construit depuis `CURRENT_PROTOCOL` et `MINECRAFT_VERSION`
-  (`crates/mc-rs-proto/src/lib.rs`), jamais recopié.
+- **Statut unique** : `ServerData` depuis `CURRENT_PROTOCOL` et
+  `MINECRAFT_VERSION`, poussé via `set_status()` ; le wrapper tamponne
+  `session_id`, `transport_layer` et `connection_type`.
 - **Un task tokio par pair**, `mpsc` vers la boucle existante, comme RakNet.
 
 ### Ports sur le téléphone
@@ -120,13 +121,16 @@ Cible : un `enum Transport { RakNet(..), NetherNet(netherlink::Peer) }` exposant
 ## Validation
 
 - `cargo test -p mc-rs-server` reste vert (1 258 tests) : RakNet intact.
+- `netherlink` : `cargo test` vert (6 tests d'intégration + doctest), clippy
+  `-D warnings`.
 - Test d'intégration : statut identique entre pong RakNet et `GET /v1/join`.
 - Critère manuel : client 1.26.62.1 réel — join par IP, spawn, déplacement,
   cassage, chat, déconnexion/reconnexion avec persistance.
 
 ## TODO
 
-- [ ] Créer la crate `netherlink` (voir son dépôt) ; build Android prouvé.
+- [x] Créer la crate `netherlink` (voir son dépôt) ; handshakes LAN/HTTP testés.
+- [ ] Build Android prouvé.
 - [ ] Épingler les révisions et ajouter `[patch.crates-io]` à la racine.
 - [ ] Localiser le point d'injection des batches et l'étape de chiffrement.
 - [ ] Ajouter `[network]`, l'`enum Transport` et le statut partagé.
