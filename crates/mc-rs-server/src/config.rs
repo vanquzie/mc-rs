@@ -15,8 +15,9 @@ motd = "MC-RS Server"
 # Sous-titre du serveur (deuxième ligne dans la liste)
 sub_motd = "Powered by Rust"
 
-# Port UDP d'écoute
-port = 19132
+# Port UDP RakNet pour les anciens clients (<= 1.26.51).
+# Les clients recents passent par [network].nethernet_port.
+port = 19133
 
 # Nombre maximum de joueurs simultanés
 max_players = 20
@@ -30,6 +31,15 @@ view_distance = 16
 
 # Intervalle de tick serveur en millisecondes (10 = 100 TPS)
 tick_rate = 10
+
+[network]
+# Clients >= 1.26.60 : signalisation NetherNet (HTTP/WebRTC) sur TCP.
+nethernet = true
+nethernet_port = 19132
+
+# Decouverte LAN sur UDP 7551 : necessaire pour que le client voie le serveur
+# dans sa liste. Desactiver si un seul port est expose.
+nethernet_discovery = true
 
 [world]
 # Nom du dossier monde (stocké dans worlds/<name>/)
@@ -167,6 +177,9 @@ pub struct ServerConfig {
     pub world: WorldSection,
     #[serde(default)]
     pub gameplay: GameplaySection,
+    /// Section `[network]` - ports et activation des transports.
+    #[serde(default)]
+    pub network: NetworkSection,
     #[serde(default)]
     pub logging: LoggingSection,
     /// Section `[webui]` — panel d'administration web optionnel.
@@ -391,6 +404,34 @@ pub struct GameplaySection {
     pub spawn_protection: i32,
 }
 
+/// Section `[network]` : ports et activation des transports.
+#[derive(Debug, Clone, Deserialize)]
+pub struct NetworkSection {
+    /// Active l'écoute NetherNet (clients >= 1.26.60).
+    #[serde(default = "default_true")]
+    pub nethernet: bool,
+    /// Port TCP de signalisation HTTP/WebRTC.
+    #[serde(default = "default_nethernet_port")]
+    pub nethernet_port: u16,
+    /// Active la découverte LAN sur UDP 7551.
+    #[serde(default = "default_true")]
+    pub nethernet_discovery: bool,
+}
+
+fn default_nethernet_port() -> u16 {
+    19132
+}
+
+impl Default for NetworkSection {
+    fn default() -> Self {
+        Self {
+            nethernet: true,
+            nethernet_port: default_nethernet_port(),
+            nethernet_discovery: true,
+        }
+    }
+}
+
 /// Subset of config values needed by each Connection.
 #[derive(Debug, Clone)]
 pub struct ConnectionConfig {
@@ -428,7 +469,7 @@ fn default_sub_motd() -> String {
     "Powered by Rust".to_string()
 }
 fn default_port() -> u16 {
-    19132
+    19133
 }
 fn default_max_players() -> u32 {
     20
@@ -476,6 +517,7 @@ impl Default for ServerConfig {
             server: default_server(),
             world: WorldSection::default(),
             gameplay: GameplaySection::default(),
+            network: NetworkSection::default(),
             logging: LoggingSection::default(),
             webui: mc_rs_webui::WebUiConfig::default(),
             rcon: RconSection::default(),

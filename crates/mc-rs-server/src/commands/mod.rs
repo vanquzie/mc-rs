@@ -19,8 +19,9 @@ use mc_rs_proto::packets::world::{
     SetSpawnPosition,
 };
 use mc_rs_raknet::protocol::datagram::Reliability;
-use mc_rs_raknet::{RakNetPeer, RakNetServer};
 use tracing::info;
+
+use crate::transport::{Transport, TransportPeer};
 
 use crate::connection::Connection;
 use crate::inventory;
@@ -528,8 +529,8 @@ pub struct ExecutionContext<'a> {
     pub source: CommandSource,
     pub command_system: &'a ServerCommandSystem,
     pub connections: &'a mut HashMap<SocketAddr, Connection>,
-    pub peers: &'a mut HashMap<SocketAddr, RakNetPeer>,
-    pub raknet: &'a mut RakNetServer,
+    pub peers: &'a mut HashMap<SocketAddr, TransportPeer>,
+    pub transport: &'a mut Transport,
     pub registry: &'a mut PlayerRegistry,
     pub item_entities: &'a mut ItemEntityManager,
     pub mob_entities: &'a mut MobEntityManager,
@@ -578,8 +579,8 @@ pub fn dispatch_command_line(
     line: &str,
     command_system: &ServerCommandSystem,
     connections: &mut HashMap<SocketAddr, Connection>,
-    peers: &mut HashMap<SocketAddr, RakNetPeer>,
-    raknet: &mut RakNetServer,
+    peers: &mut HashMap<SocketAddr, TransportPeer>,
+    transport: &mut Transport,
     registry: &mut PlayerRegistry,
     item_entities: &mut ItemEntityManager,
     mob_entities: &mut MobEntityManager,
@@ -599,7 +600,7 @@ pub fn dispatch_command_line(
         command_system,
         connections,
         peers,
-        raknet,
+        transport,
         registry,
         item_entities,
         mob_entities,
@@ -621,8 +622,8 @@ impl ExecutionContext<'_> {
         source: CommandSource,
         command_system: &'a ServerCommandSystem,
         connections: &'a mut HashMap<SocketAddr, Connection>,
-        peers: &'a mut HashMap<SocketAddr, RakNetPeer>,
-        raknet: &'a mut RakNetServer,
+        peers: &'a mut HashMap<SocketAddr, TransportPeer>,
+        transport: &'a mut Transport,
         registry: &'a mut PlayerRegistry,
         item_entities: &'a mut ItemEntityManager,
         mob_entities: &'a mut MobEntityManager,
@@ -637,7 +638,7 @@ impl ExecutionContext<'_> {
             command_system,
             connections,
             peers,
-            raknet,
+            transport,
             registry,
             item_entities,
             mob_entities,
@@ -687,7 +688,7 @@ impl ExecutionContext<'_> {
     fn send_prepared(&mut self, addr: SocketAddr, packet: Vec<u8>) {
         if let Some(connection) = self.connections.get_mut(&addr) {
             let prepared = connection.prepare_for_send(packet);
-            self.raknet
+            self.transport
                 .send_to_session(&addr, prepared, Reliability::ReliableOrdered, true);
         }
     }
@@ -696,7 +697,7 @@ impl ExecutionContext<'_> {
         if let Some(connection) = self.connections.get_mut(&addr) {
             let packet = connection.encode_compressed_packet(packet_id, payload);
             let prepared = connection.prepare_for_send(packet);
-            self.raknet
+            self.transport
                 .send_to_session(&addr, prepared, Reliability::ReliableOrdered, true);
         }
     }
@@ -1110,6 +1111,7 @@ impl ExecutionContext<'_> {
         }
 
         self.connections.remove(&addr);
+        self.transport.remove_nether_peer(&addr);
         self.peers.remove(&addr);
     }
 }
@@ -1174,7 +1176,7 @@ impl ServerCommandRuntime for ExecutionContext<'_> {
             connection.build_hub_form_batch()
         };
         let prepared = connection.prepare_for_send(batch);
-        self.raknet
+        self.transport
             .send_to_session(&addr, prepared, Reliability::ReliableOrdered, true);
     }
 
@@ -1196,7 +1198,7 @@ impl ServerCommandRuntime for ExecutionContext<'_> {
                 .ok_or_else(|| format!("Unknown panel: {panel}"))?
         };
         let prepared = connection.prepare_for_send(batch);
-        self.raknet
+        self.transport
             .send_to_session(&addr, prepared, Reliability::ReliableOrdered, true);
         Ok(())
     }
@@ -1210,7 +1212,7 @@ impl ServerCommandRuntime for ExecutionContext<'_> {
         };
         let batch = connection.open_menu_forge(menu)?;
         let prepared = connection.prepare_for_send(batch);
-        self.raknet
+        self.transport
             .send_to_session(&addr, prepared, Reliability::ReliableOrdered, true);
         Ok(())
     }
@@ -1371,7 +1373,7 @@ impl ServerCommandRuntime for ExecutionContext<'_> {
         if let Some(connection) = self.connections.get_mut(&addr) {
             connection.inventory.clear();
             for packet in connection.prepared_inventory_sync_packets() {
-                self.raknet
+                self.transport
                     .send_to_session(&addr, packet, Reliability::ReliableOrdered, true);
             }
         }
@@ -1384,7 +1386,7 @@ impl ServerCommandRuntime for ExecutionContext<'_> {
                 .add_item(item)
                 .ok_or_else(|| "Inventory is full.".to_string())?;
             for packet in connection.prepared_inventory_sync_packets() {
-                self.raknet
+                self.transport
                     .send_to_session(&addr, packet, Reliability::ReliableOrdered, true);
             }
             Ok(())

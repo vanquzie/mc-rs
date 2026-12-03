@@ -1063,7 +1063,7 @@ use mc_rs_raknet::RakNetServer;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::time::{interval, Duration, MissedTickBehavior};
 use tracing::{error, info, warn};
-use transport::Transport;
+use transport::{Transport, TransportPeer};
 
 use crate::commands::{
     build_command_system, dispatch_command_line, CommandSource, ExecutionContext,
@@ -1152,21 +1152,51 @@ async fn main() {
         gamemode: config.gameplay.gamemode_display().to_string(),
     };
 
-    // Bind RakNet server
+    // Bind RakNet (anciens clients)
     let addr: SocketAddr = format!("0.0.0.0:{}", config.server.port).parse().unwrap();
-    let mut transport = match RakNetServer::bind(addr, motd, server_guid).await {
+    let transport = match RakNetServer::bind(addr, motd, server_guid).await {
         Ok(s) => Transport::new(s),
         Err(e) => {
-            error!("Failed to bind: {}", e);
+            error!("Failed to bind RakNet: {}", e);
             return;
         }
     };
 
-    info!("Server listening on {} — waiting for connections", addr);
+    // NetherNet (clients >= 1.26.60) : signalisation HTTP sur TCP, découverte LAN.
+    let mut transport = if config.network.nethernet {
+        let mut status =
+            mc_rs_nethernet::ServerData::new(config.server.motd.clone(), config.world.name.clone());
+        status.protocol_version = mc_rs_proto::CURRENT_PROTOCOL as u32;
+        status.game_version = mc_rs_proto::MINECRAFT_VERSION.to_string();
+        status.player_count = 0;
+        status.max_player_count = config.server.max_players as i32;
+        status.game_type = config.gameplay.gamemode_id();
+        status.flag_a = config.server.online_mode;
+        status.flag_b = true;
+
+        let nether_config = mc_rs_nethernet::Config {
+            bind: SocketAddr::from(([0, 0, 0, 0], config.network.nethernet_port)),
+            discovery: config
+                .network
+                .nethernet_discovery
+                .then(|| SocketAddr::from(([0, 0, 0, 0], 7551))),
+            status,
+            max_players: config.server.max_players as usize,
+            ..mc_rs_nethernet::Config::default()
+        };
+        transport.with_nethernet(nether_config).await
+    } else {
+        transport
+    };
+
+    info!(
+        "Server listening - NetherNet TCP {}, RakNet UDP {}",
+        config.network.nethernet_port, config.server.port
+    );
 
     // Connection tracking
     let mut connections: HashMap<SocketAddr, Connection> = HashMap::new();
-    let mut peers: HashMap<SocketAddr, mc_rs_raknet::RakNetPeer> = HashMap::new();
+    let mut peers: HashMap<SocketAddr, TransportPeer> = HashMap::new();
     let mut registry = PlayerRegistry::new();
     let mut item_entities = ItemEntityManager::new();
     let mut mob_entities = MobEntityManager::new();
@@ -1426,7 +1456,11 @@ async fn main() {
             map: config.world.name.clone(),
             num_players: 0,
             max_players: config.server.max_players,
-            host_port: config.server.port,
+            host_port: if config.network.nethernet {
+                config.network.nethernet_port
+            } else {
+                config.server.port
+            },
             host_ip: "0.0.0.0".to_string(),
             player_names: Vec::new(),
             plugins: String::new(),
@@ -1549,8 +1583,9 @@ async fn main() {
                 crate::watchdog::checkpoint(2); // accept_peers
                 while let Some(peer) = transport.accept() {
                     let addr = peer.addr;
-                    info!("New peer: {}", addr);
-                    let conn = Connection::new(
+                    let kind = peer.kind;
+                    info!("New peer: {} ({:?})", addr, kind);
+                    let mut conn = Connection::new(
                         addr,
                         Arc::clone(&server_keypair),
                         worlds.clone(),
@@ -1563,6 +1598,7 @@ async fn main() {
                         Arc::clone(&event_manager),
                         Arc::clone(&resource_packs),
                     );
+                    conn.transport = kind;
                     connections.insert(addr, conn);
                     peers.insert(addr, peer);
                 }
@@ -2614,6 +2650,30 @@ async fn main() {
                     worlds.save_all_dirty();
                 }
 
+                // NetherNet accepte hors de la boucle UDP : on draine ici aussi
+                // pour que les pairs WebRTC n'attendent pas un paquet RakNet.
+                while let Some(peer) = transport.accept() {
+                    let addr = peer.addr;
+                    let kind = peer.kind;
+                    info!("New peer: {} ({:?})", addr, kind);
+                    let mut conn = Connection::new(
+                        addr,
+                        Arc::clone(&server_keypair),
+                        worlds.clone(),
+                        Arc::clone(&conn_config),
+                        server_state.world_spawn,
+                        server_state.effective_default_gamemode(conn_config.default_gamemode),
+                        server_state.effective_difficulty(conn_config.difficulty),
+                        server_state.game_rules.clone(),
+                        false,
+                        Arc::clone(&event_manager),
+                        Arc::clone(&resource_packs),
+                    );
+                    conn.transport = kind;
+                    connections.insert(addr, conn);
+                    peers.insert(addr, peer);
+                }
+
                 crate::watchdog::checkpoint(12); // process_peer_events@tick
                 // Also check for events after session ticks
                 process_peer_events(
@@ -3458,7 +3518,7 @@ fn scan_for_player(
 
 #[allow(clippy::too_many_arguments)]
 fn process_peer_events(
-    peers: &mut HashMap<SocketAddr, mc_rs_raknet::RakNetPeer>,
+    peers: &mut HashMap<SocketAddr, TransportPeer>,
     connections: &mut HashMap<SocketAddr, Connection>,
     transport: &mut Transport,
     registry: &mut PlayerRegistry,
@@ -4337,6 +4397,7 @@ fn process_peer_events(
                     }
 
                     connections.remove(&addr);
+                    transport.remove_nether_peer(&addr);
                     peers.remove(&addr);
                     break;
                 }
@@ -4347,6 +4408,7 @@ fn process_peer_events(
             if let Some(player_info) = registry.remove(&addr) {
                 info!("[{}] {} connection lost", addr, player_info.name);
             }
+            transport.remove_nether_peer(&addr);
             connections.remove(&addr);
             peers.remove(&addr);
         }

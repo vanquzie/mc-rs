@@ -175,6 +175,24 @@ impl Connection {
             }
         }
 
+        // NetherNet : DTLS protège déjà le canal, donc pas de chiffrement
+        // applicatif. On enchaîne directement sur LoginSuccess + ResourcePacksInfo.
+        if self.transport == crate::transport::TransportKind::NetherNet {
+            info!(
+                "[{}] NetherNet: skipping ServerToClientHandshake (DTLS)",
+                self.addr
+            );
+            let play_status = PlayStatus {
+                status: PlayStatusType::LoginSuccess,
+            };
+            let response =
+                self.encode_compressed_packet(packet_id::PLAY_STATUS, &play_status.encode());
+            self.state = ConnectionState::ResourcePacks;
+            let mut responses = vec![response];
+            responses.extend(self.send_resource_packs_info());
+            return responses;
+        }
+
         // Set up encryption
         let Some(ref client_pub_b64) = self.client_pub_key_b64 else {
             warn!("[{}] No client public key found", self.addr);

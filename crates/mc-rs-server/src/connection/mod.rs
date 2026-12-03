@@ -140,6 +140,9 @@ pub struct Connection {
     /// Encryption key waiting to be activated AFTER current batch is sent.
     pub(super) pending_encryption_key: Option<[u8; 32]>,
     pub compression_algo: CompressionAlgorithm,
+    /// Transport qui porte cette connexion. Détermine si le chiffrement
+    /// applicatif (ServerToClientHandshake) doit être négocié.
+    pub transport: crate::transport::TransportKind,
 
     // Player identity (set after login)
     pub display_name: Option<String>,
@@ -321,6 +324,7 @@ impl Connection {
             encryption: None,
             pending_encryption_key: None,
             compression_algo: CompressionAlgorithm::Zlib,
+            transport: crate::transport::TransportKind::RakNet,
             display_name: None,
             uuid: None,
             xuid: None,
