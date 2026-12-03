@@ -28,6 +28,9 @@ son suivi.
   (« Block », « Boat »…) et cause correspondante, d'après BDS
 - [`36-CASSAGE-DE-BLOCS.md`](36-CASSAGE-DE-BLOCS.md) : cassage de blocs porté de PMMP, données exportées de
   PMMP et croisées avec BDS, écarts tranchés et manques
+- [`38-NETHERNET-TRANSPORT.md`](38-NETHERNET-TRANSPORT.md) : transport NetherNet (WebRTC) des
+  clients 1.26.60+, fourni par la crate `netherlink` (hors dépôt) et branché sur mc-rs — config,
+  ports, points d'intégration, prérequis de build et TODO
 
 ## Cœur du serveur
 
