@@ -29,8 +29,10 @@ son suivi.
 - [`36-CASSAGE-DE-BLOCS.md`](36-CASSAGE-DE-BLOCS.md) : cassage de blocs porté de PMMP, données exportées de
   PMMP et croisées avec BDS, écarts tranchés et manques
 - [`38-NETHERNET-TRANSPORT.md`](38-NETHERNET-TRANSPORT.md) : transport NetherNet (WebRTC) des
-  clients 1.26.60+, fourni par la crate `netherlink` (hors dépôt) et branché sur mc-rs — config,
+  clients 1.26.60+, fourni par la crate `netherlink` (hors dépôt) et branché sur mc-rs - config,
   ports, points d'intégration, prérequis de build et TODO
+- [`39-NETHERNET-INTEGRATION.md`](39-NETHERNET-INTEGRATION.md) : branchement effectif dans mc-rs -
+  capture réelle du client 1.26.62.1, contrat d'octets `0xFE`, façade `Transport` et étapes restantes
 
 ## Cœur du serveur
 
