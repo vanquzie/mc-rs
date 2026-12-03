@@ -1175,7 +1175,7 @@ async fn main() {
         status.flag_b = true;
 
         let nether_config = mc_rs_nethernet::Config {
-            bind: SocketAddr::from(([0, 0, 0, 0], config.network.nethernet_port)),
+            bind: SocketAddr::from(([0, 0, 0, 0], config.server.port)),
             discovery: config
                 .network
                 .nethernet_discovery
@@ -1190,8 +1190,8 @@ async fn main() {
     };
 
     info!(
-        "Server listening - NetherNet TCP {}, RakNet UDP {}",
-        config.network.nethernet_port, config.server.port
+        "Server listening - NetherNet TCP {} and RakNet UDP {}",
+        config.server.port, config.server.port
     );
 
     // Connection tracking
@@ -1456,11 +1456,7 @@ async fn main() {
             map: config.world.name.clone(),
             num_players: 0,
             max_players: config.server.max_players,
-            host_port: if config.network.nethernet {
-                config.network.nethernet_port
-            } else {
-                config.server.port
-            },
+            host_port: config.server.port,
             host_ip: "0.0.0.0".to_string(),
             player_names: Vec::new(),
             plugins: String::new(),

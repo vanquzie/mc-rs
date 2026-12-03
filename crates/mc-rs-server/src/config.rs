@@ -15,9 +15,9 @@ motd = "MC-RS Server"
 # Sous-titre du serveur (deuxième ligne dans la liste)
 sub_motd = "Powered by Rust"
 
-# Port UDP RakNet pour les anciens clients (<= 1.26.51).
-# Les clients recents passent par [network].nethernet_port.
-port = 19133
+# Port de jeu : UDP pour RakNet (<= 1.26.51), TCP pour NetherNet (>= 1.26.60).
+# Les deux transports partagent ce numero.
+port = 19132
 
 # Nombre maximum de joueurs simultanés
 max_players = 20
@@ -33,9 +33,9 @@ view_distance = 16
 tick_rate = 10
 
 [network]
-# Clients >= 1.26.60 : signalisation NetherNet (HTTP/WebRTC) sur TCP.
+# Clients >= 1.26.60 : signalisation NetherNet (HTTP/WebRTC) sur TCP, meme
+# numero de port que RakNet.
 nethernet = true
-nethernet_port = 19132
 
 # Decouverte LAN sur UDP 7551 : necessaire pour que le client voie le serveur
 # dans sa liste. Desactiver si un seul port est expose.
@@ -56,7 +56,7 @@ generation_threads = 0
 
 [gameplay]
 # Mode de jeu par défaut : "survival", "creative", "adventure", "spectator"
-gamemode = "creative"
+gamemode = "survival"
 
 # Difficulté : "peaceful", "easy", "normal", "hard"
 difficulty = "normal"
@@ -410,23 +410,15 @@ pub struct NetworkSection {
     /// Active l'écoute NetherNet (clients >= 1.26.60).
     #[serde(default = "default_true")]
     pub nethernet: bool,
-    /// Port TCP de signalisation HTTP/WebRTC.
-    #[serde(default = "default_nethernet_port")]
-    pub nethernet_port: u16,
     /// Active la découverte LAN sur UDP 7551.
     #[serde(default = "default_true")]
     pub nethernet_discovery: bool,
-}
-
-fn default_nethernet_port() -> u16 {
-    19132
 }
 
 impl Default for NetworkSection {
     fn default() -> Self {
         Self {
             nethernet: true,
-            nethernet_port: default_nethernet_port(),
             nethernet_discovery: true,
         }
     }
@@ -469,7 +461,7 @@ fn default_sub_motd() -> String {
     "Powered by Rust".to_string()
 }
 fn default_port() -> u16 {
-    19133
+    19132
 }
 fn default_max_players() -> u32 {
     20
