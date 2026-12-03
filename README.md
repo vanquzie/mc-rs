@@ -1,7 +1,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/License-MIT-4ecca3?style=for-the-badge" alt="MIT License">
-  <img src="https://img.shields.io/badge/Tests-1165-blue?style=for-the-badge" alt="1165 Tests">
+  <img src="https://img.shields.io/badge/Tests-1258-blue?style=for-the-badge" alt="1258 Tests">
   <img src="https://img.shields.io/badge/Protocol-2225_(1.26.60)-orange?style=for-the-badge" alt="Protocol 2225">
 </p>
 
@@ -9,11 +9,12 @@
 
 A high-performance **Minecraft Bedrock Edition** server written entirely in Rust.
 
-MC-RS targets **protocol version 2225** (Minecraft Bedrock 1.26.60 to 1.26.66). It implements the full server-authoritative gameplay loop — movement, combat, inventory, world generation, crafting, and more — with a Lua plugin runtime. The codebase is a 7-crate workspace of ~90K lines of Rust, faithfully porting PocketMine-MP packet by packet.
+MC-RS targets **protocol version 2225** (Minecraft Bedrock 1.26.60 to 1.26.66). It implements the full server-authoritative gameplay loop — movement, combat, inventory, world generation, crafting, and more — with a Lua plugin runtime. The codebase is an 8-crate workspace of ~90K lines of Rust, faithfully porting PocketMine-MP packet by packet.
 
 ## Features
 
-- **Full RakNet Implementation** — UDP transport with fragmentation, ordering, reliability, and encryption (ECDH P-384 + AES-256-CTR)
+- **NetherNet transport** — WebRTC over HTTP signaling for 1.26.60+ clients, LAN discovery on UDP 7551, sharing port 19132 with the RakNet listener
+- **RakNet transport** — UDP with fragmentation, ordering, ACK/NACK and encryption (ECDH P-384 + AES-256-CTR), used by protocol 2193 and earlier on the stock branch; this branch accepts only protocol 2225, so a 1.26.50 client is disconnected as incompatible
 - **World Generation** — Simplex 3D terrain with biomes, caves, ores, trees, water, and structures (villages, temples, mineshafts, strongholds, monuments); Overworld, Nether and End dimensions
 - **Entities** — entity/mob system with multiple mob types, AI behaviours, pathfinding, and natural spawn/despawn
 - **Complete Survival** — Hunger, fall damage, drowning, lava, combat with armor/enchantments/criticals, crafting recipes, furnaces, enchanting tables, anvils
@@ -26,7 +27,7 @@ MC-RS targets **protocol version 2225** (Minecraft Bedrock 1.26.60 to 1.26.66). 
 
 ## Workspace
 
-The workspace is split into **7 crates** (~90K lines). World generation,
+The workspace is split into **8 crates** (~90K lines). World generation,
 entities, and gameplay all live inside `mc-rs-server`.
 
 | Crate | Description |
@@ -34,6 +35,7 @@ entities, and gameplay all live inside `mc-rs-server`.
 | `mc-rs-server` | Main binary: tokio runtime, connection state machine, game loop, world generation & persistence, entities, gameplay, commands, plugins, RCON/Query |
 | `mc-rs-proto` | Packet definitions, codec, VarInt/VarUInt serialization, zlib/snappy batches |
 | `mc-rs-raknet` | RakNet transport (UDP, reliability, fragmentation, ordering, ACK/NACK) |
+| `mc-rs-nethernet` | NetherNet transport (WebRTC signaling, ICE/DTLS/SCTP, LAN discovery); separate repository, included as a submodule |
 | `mc-rs-crypto` | ECDH P-384 key exchange, AES-256-CTR encryption, JWT chain verification |
 | `mc-rs-nbt` | NBT little-endian (disk) + network (ZigZag VarInt) parser/serializer |
 | `mc-rs-command` | Generic command engine: registry, parser, permissions, entity selectors |
@@ -45,7 +47,7 @@ entities, and gameplay all live inside `mc-rs-server`.
 # Build
 cargo build --release
 
-# Run tests (1165 tests)
+# Run tests (1258 tests)
 cargo test
 
 # Run the server from its own directory

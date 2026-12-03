@@ -1,7 +1,7 @@
 # 38 — Transport NetherNet (clients 1.26.60+)
 
-> Statut : `netherlink` implémenté et testé (handshakes LAN et HTTP réels) ;
-> aucun code dans mc-rs. Documentation du wrapper : dépôt **`netherlink`**.
+> Statut : branché dans mc-rs (commit `aef6934`) et validé avec un client 1.26.62.1
+> réel sur PC puis sur le téléphone arm64. Wrapper : **`vanquzie/mc-rs-nethernet`**.
 
 ## Constat
 
@@ -15,15 +15,14 @@ data channels) négociée en HTTP sur le port du serveur, avec découverte LAN s
 - **aucun** paquet RakNet vers le serveur.
 
 Conséquence : le travail protocole 2225 (paquets, palette, gameplay) reste
-nécessaire, mais il est inatteignable tant qu'aucun point d'entrée NetherNet
-n'existe. Le port 2225 n'est pas en cause.
+nécessaire mais inatteignable sans point d'entrée NetherNet.
 
 ## Décision
 
 Ne pas implémenter NetherNet nous-mêmes. Utiliser l'implémentation Rust
 maintenue `cinnabar-mc/nethernet` (Apache-2.0, fork actif de
 `bedrock-crustaceans/nethernet`) au travers d'une **crate que nous possédons**,
-`netherlink`, réutilisable hors de mc-rs.
+`mc-rs-nethernet`, réutilisable hors de mc-rs.
 
 Raisons :
 
@@ -34,17 +33,16 @@ Raisons :
   batches, publier un statut.
 
 Options écartées : implémentation maison (trop risquée), proxy Go (processus et
-langage supplémentaires sur un téléphone 4 Go), `bedrock-net` de bout en bout
-(doublonne notre codec/login/gameplay et exige un compilateur C).
+langage de plus sur un téléphone 4 Go), `bedrock-net` de bout en bout (doublonne
+notre codec/login/gameplay et exige un compilateur C).
 
-Détail complet : dépôt `netherlink`, `docs/01-DECISION.md` et
-`docs/02-UPSTREAM-EVALUATION.md`.
+Détail : dépôt `mc-rs-nethernet` (README, CHANGELOG) ; le crate s'appelle
+`mc_rs_nethernet` en Rust pour ne pas heurter le `nethernet` upstream.
 
-## Ce que `netherlink` fournit
+## Ce que `mc-rs-nethernet` fournit
 
 - `Server`/`Peer` : batches Bedrock complets en `Bytes`, dans l'ordre ;
-- signalisation HTTP (`GET /v1/join`, `POST /v1/join/{networkID}`) et découverte
-  LAN 7551 ;
+- signalisation HTTP (`/v1/join`) et découverte LAN 7551 ;
 - statut (MOTD, protocole, version, joueurs) injecté par l'appelant ;
 - identité serveur P-384 persistante (fichier PEM) ;
 - aucune constante de jeu, aucun codec de paquets, aucun login.
@@ -52,9 +50,9 @@ Détail complet : dépôt `netherlink`, `docs/01-DECISION.md` et
 ## Intégration dans mc-rs
 
 ```
-client 1.26.62 ──HTTP/WebRTC──> netherlink::Server ──Bytes──┐
-                                                             ├─> décodeur / machine à états existants
-client 1.26.50 ─────RakNet────> mc-rs-raknet ───batch───────┘
+client 1.26.62 ──HTTP/WebRTC──> mc-rs-nethernet ──Bytes──┐
+                                                          ├─> décodeur / machine à états existants
+client 1.26.50 ─────RakNet────> mc-rs-raknet ───batch───┘
 ```
 
 ### Configuration (`server.toml`)
@@ -68,26 +66,27 @@ nethernet = true             # écoute NetherNet (TCP)
 nethernet_discovery = true   # découverte LAN sur UDP 7551
 ```
 
-Les valeurs par défaut démarrent sans édition. Deux transports de protocoles
-différents (UDP et TCP) peuvent écouter le même numéro : un seul port à ouvrir,
-un seul à retenir.
+Les valeurs par défaut démarrent sans édition. UDP et TCP peuvent écouter le
+même numéro : un seul port à ouvrir, un seul à retenir.
 
-### Points de branchement
+### Points de branchement (faits)
 
-À localiser avant de coder :
+`crates/mc-rs-server/src/transport.rs` :
 
-1. l'endroit où `mc-rs-raknet` remet un batch décodé à `mc-rs-server` ;
-2. la réception dans `crates/mc-rs-server/src/connection.rs` ;
-3. le handle de session utilisé pour les envois et les broadcasts.
+1. `recv_and_process` reste RakNet ; `accept` draine NetherNet puis RakNet ;
+2. un `TransportPeer { addr, event_rx, kind }` alimente `main.rs` ;
+3. `send_to_session` retire le `0xFE` et pousse au `SessionSender` du pair ;
+4. `remove_nether_peer` envoie `Close` au writer.
 
-Cible : un `enum Transport { RakNet(..), NetherNet(netherlink::Peer) }` exposant
-`recv`/`send`, le reste du serveur devenant agnostique.
+`Connection.transport` porte le type ; `handle_login` saute
+`ServerToClientHandshake` sur NetherNet.
 
 ### Règles
 
 - **Pas de chiffrement applicatif** sur ce chemin : DTLS protège déjà la
-  connexion et l'upstream désactive le chiffrement Bedrock. Sauter
-  `ServerToClientHandshake` (à vérifier dans `connection.rs`).
+  connexion et l'upstream désactive le chiffrement Bedrock.
+  `connection/login.rs` saute `ServerToClientHandshake` quand
+  `Connection.transport` vaut NetherNet.
 - **Compression inchangée** : toujours pilotée par `NetworkSettings`.
 - **Login inchangé** : l'identité du joueur vient du paquet Login, pas du
   transport.
@@ -108,40 +107,44 @@ Cible : un `enum Transport { RakNet(..), NetherNet(netherlink::Peer) }` exposant
 ## Prérequis de build
 
 - Dépendances en Git (les crates `nethernet`/`nethernet-tokio` ne sont pas
-  publiées sur crates.io) : épingler une révision et commiter `Cargo.lock`.
+  publiées sur crates.io) : révisions épinglées, `Cargo.lock` commité.
 - Le fork patche les crates `rtc` : la section `[patch.crates-io]` doit être
   répétée à la racine du workspace mc-rs (une section `[patch]` de dépendance est
   ignorée par Cargo).
-- Édition 2024 ⇒ toolchain récente ; cible `aarch64-linux-android` à valider
-  (NDK, `ring`, pas de cmake/OpenSSL).
-- Détails et repli : `netherlink/docs/07-ANDROID-BUILD.md`.
+- Édition 2024 ⇒ toolchain récente. Android arm64 se construit avec
+  `cargo ndk -t arm64-v8a --platform 28 build --release -p mc-rs-server`
+  (NDK 30, pas de cmake ni d'OpenSSL).
+- Le binaire embarque ses données (`include_bytes!`) : seuls le binaire et un
+  dossier d'exécution sont nécessaires sur le téléphone.
 
 ## Validation
 
-- `cargo test -p mc-rs-server` reste vert (1 258 tests) : RakNet intact.
-- `netherlink` : `cargo test` vert (6 tests d'intégration + doctest), clippy
-  `-D warnings`.
-- Test d'intégration : statut identique entre pong RakNet et `GET /v1/join`.
-- Critère manuel : client 1.26.62.1 réel — join par IP, spawn, déplacement,
-  cassage, chat, déconnexion/reconnexion avec persistance.
+- `cargo test -p mc-rs-server` : 1 258 verts ; clippy `-D warnings` propre.
+- `mc-rs-nethernet` : 8 tests + 2 ignorés, `--ignored` vert, clippy et doc
+  `-D warnings` propres, sur la toolchain 1.100.0 de la CI.
+- Client réel 1.26.62.1 sur le PC : `RequestNetworkSettings` 2225, `Login`,
+  `ResourcePacks completed`, puis InGame.
+- Même client via le serveur arm64 sur le téléphone : entrée LAN visible et
+  join réussi.
 
 ## TODO
 
-- [x] Créer la crate `netherlink` (voir son dépôt) ; handshakes LAN/HTTP testés.
-- [ ] Build Android prouvé.
-- [ ] Épingler les révisions et ajouter `[patch.crates-io]` à la racine.
-- [ ] Localiser le point d'injection des batches et l'étape de chiffrement.
-- [ ] Ajouter `[network]`, l'`enum Transport` et le statut partagé.
-- [ ] Sauter `ServerToClientHandshake` sur NetherNet.
-- [ ] Tester avec le vrai client ; mesurer RAM/CPU.
-- [ ] Activer la découverte LAN et trancher l'écart de 72 octets.
+- [x] Créer la crate `mc-rs-nethernet` ; handshakes LAN/HTTP testés.
+- [x] Build Android prouvé (`aarch64-linux-android`, NDK 30).
+- [x] Épingler les révisions et ajouter `[patch.crates-io]` à la racine.
+- [x] Localiser l'injection des batches et l'étape de chiffrement.
+- [x] Ajouter `[network]`, la façade `Transport` et le statut partagé.
+- [x] Sauter `ServerToClientHandshake` sur NetherNet.
+- [x] Tester avec le vrai client sur PC et sur téléphone.
+- [ ] Rafraîchir `player_count` via `set_status` à chaque arrivée/départ.
+- [ ] Trancher l'écart de 72 octets du datagramme de découverte.
+- [ ] Mesurer RAM/CPU sur le téléphone, 1 à 3 joueurs.
 - [ ] Mettre à jour `98-RUST-ARCHITECTURE.md`, `99-ROADMAP.md`,
       `02-NETWORK-RAKNET.md` (« clients ≤ 1.26.51 uniquement »).
 
 ## Références
 
-- `netherlink/docs/` : décision, évaluation upstream, preuves de capture, API
-  utilisée, API du wrapper, intégration, build Android, phases/tests, risques.
+- `mc-rs-nethernet` : README, CHANGELOG et tests d'intégration du wrapper.
 - `cinnabar-mc/nethernet` (Apache-2.0) et `bedrock-crustaceans/nethernet`.
 - `cinnabar-mc/bedrock-net` (MIT) : couche login/packs, référence de test.
 - `df-mc/go-nethernet` (MIT) : oracle indépendant.

@@ -1,13 +1,12 @@
 # 39 — Intégration NetherNet dans mc-rs
 
-> Statut : façade `Transport` posée (RakNet seul, aucun changement de
-> comportement, 1 258 tests verts). Capture réelle du client 1.26.62.1 obtenue.
-> Le branchement NetherNet lui-même reste à faire.
+> Statut : branché et validé. Façade `Transport`, client réel 1.26.62.1 sur PC
+> puis sur le téléphone arm64 (LAN, port 19132). 1 258 tests verts.
 
 ## Ce qui est prouvé (2026-12-03, 16:02 UTC)
 
-Un client **1.26.62.1** s'est connecté au wrapper (`netherlink`
-`examples/capture`, PC `192.168.1.34:19132`, signalisation HTTP) :
+Un client **1.26.62.1** s'est connecté au wrapper (`mc-rs-nethernet`,
+exemple de capture, PC `192.168.1.34:19132`, signalisation HTTP) :
 
 - ICE connecté, DTLS/SCTP établis, identité signée reçue (xuid
   `2535433400261001`, pseudo `kurusano`) ;
