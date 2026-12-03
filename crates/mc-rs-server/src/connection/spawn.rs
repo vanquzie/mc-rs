@@ -287,6 +287,11 @@ impl Connection {
             .map(|u| *u.as_bytes())
             .unwrap_or([0u8; 16]);
         let self_xuid = self.xuid.clone().unwrap_or_default();
+        let self_play_fab_id = self
+            .skin
+            .as_ref()
+            .map(|s| s.play_fab_id.clone())
+            .unwrap_or_default();
         let self_skin = self
             .skin
             .as_ref()
@@ -297,6 +302,7 @@ impl Connection {
             entity_id: self.entity_runtime_id as i64,
             username: self.display_name.clone().unwrap_or_default(),
             xuid: self_xuid,
+            play_fab_id: self_play_fab_id,
             platform_chat_id: String::new(),
             build_platform: PlayerListAdd::BUILD_PLATFORM_UNKNOWN,
             skin: self_skin,

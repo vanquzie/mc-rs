@@ -3607,6 +3607,10 @@ fn process_peer_events(
                         }
                         .encode();
 
+                        let player_play_fab_id = connections
+                            .get(&addr)
+                            .and_then(|c| c.skin.as_ref().map(|s| s.play_fab_id.clone()))
+                            .unwrap_or_default();
                         let player_skin = connections
                             .get(&addr)
                             .and_then(|c| c.skin.as_ref().map(|s| s.to_serialized()))
@@ -3618,6 +3622,7 @@ fn process_peer_events(
                                 entity_id,
                                 username: name.clone(),
                                 xuid: xuid.clone(),
+                                play_fab_id: player_play_fab_id,
                                 platform_chat_id: String::new(),
                                 build_platform: PlayerListAdd::BUILD_PLATFORM_UNKNOWN,
                                 skin: player_skin,
@@ -4255,6 +4260,7 @@ fn process_peer_events(
                                 entity_id: player_info.entity_id,
                                 username: String::new(),
                                 xuid: String::new(),
+                                play_fab_id: String::new(),
                                 platform_chat_id: String::new(),
                                 build_platform: PlayerListAdd::BUILD_PLATFORM_UNKNOWN,
                                 skin: Default::default(),

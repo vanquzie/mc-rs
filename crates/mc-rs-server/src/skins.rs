@@ -22,7 +22,8 @@ pub struct Skin {
     /// Claim `ProfileHash` du login (protocole 2168), renvoyé tel quel dans
     /// le SerializedSkin.
     pub profile_hash: String,
-    /// Claim `PlayFabId` du login, renvoyé tel quel dans le SerializedSkin.
+    /// Claim `PlayFabId` du login, désormais envoyé dans `PlayerListAdd`
+    /// (ordinal 5) et non plus dans le `SerializedSkin` (déplacé en 2225).
     pub play_fab_id: String,
     /// Claim `SkinGeometryDataEngineVersion` (base64 d'une version) relayé
     /// comme PMMP `ClientDataToSkinDataHelper` et BDS ; vide si absent.
@@ -144,8 +145,6 @@ impl Skin {
         let cape_ok = image_size_matches(self.cape_width, self.cape_height, &self.cape_data);
         mc_rs_proto::packets::player::SerializedSkin {
             skin_id: self.skin_id.clone(),
-            // PlayFabId du claim de login, comme dragonfly `parseSkin`.
-            play_fab_id: self.play_fab_id.clone(),
             skin_resource_patch: self.skin_resource_patch.clone(),
             skin_width: self.skin_width,
             skin_height: self.skin_height,

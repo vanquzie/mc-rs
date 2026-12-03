@@ -1075,7 +1075,6 @@ impl SetTitle {
 #[derive(Debug, Clone)]
 pub struct SerializedSkin {
     pub skin_id: String,
-    pub play_fab_id: String,
     pub skin_resource_patch: String,
     pub skin_width: u32,
     pub skin_height: u32,
@@ -1103,7 +1102,6 @@ impl Default for SerializedSkin {
     fn default() -> Self {
         Self {
             skin_id: "Custom".to_string(),
-            play_fab_id: String::new(),
             skin_resource_patch: "{\"geometry\":{\"default\":\"geometry.humanoid.custom\"}}"
                 .to_string(),
             skin_width: 64,
@@ -1133,6 +1131,10 @@ pub struct PlayerListAdd {
     pub entity_id: i64, // varint64 (actor unique ID)
     pub username: String,
     pub xuid: String,
+    /// Claim `PlayFabId` du login. Déplacé ici depuis `SerializedSkin` en 2225
+    /// (ordinal 5, entre `XUID` et `PlatformChatID`).
+    /// Réf : gophertunnel `v1.63.0` `protocol/player.go` `PlayerListEntry.Marshal`.
+    pub play_fab_id: String,
     pub platform_chat_id: String,
     pub build_platform: i32, // i32_le
     pub skin: SerializedSkin,
@@ -1175,6 +1177,7 @@ impl PlayerList {
                 w.write_var_i64(entry.entity_id);
                 w.write_string(&entry.username);
                 w.write_string(&entry.xuid);
+                w.write_string(&entry.play_fab_id);
                 w.write_string(&entry.platform_chat_id);
                 w.write_i32_le(entry.build_platform);
                 write_serialized_skin(&mut w, &entry.skin);
@@ -1207,15 +1210,15 @@ fn skin_color_argb(color: &str) -> i32 {
     value.map(|argb| argb as i32).unwrap_or(0)
 }
 
-/// SerializedSkin, protocole 2169 : compteurs d'animations, de pièces persona
-/// et de teintes en VarUInt32, taille de bras en u8, couleur en i32 ARGB, puis
-/// drapeau de confiance (chaîne `"true"`/`"false"`, déplacé depuis PlayerList)
-/// et hash de profil. Réf : schéma `SerializedSkin.json` (ordinaux 0 à 21),
-/// CloudburstProtocol `BedrockCodecHelper_v2168` `writeSkin`, gophertunnel
-/// `skin.go`.
+/// SerializedSkin, protocole 2225 : `PlayFabID` a quitté le skin (il est
+/// désormais dans `PlayerListAdd`, après `xuid`). Compteurs d'animations, de
+/// pièces persona et de teintes en VarUInt32, taille de bras en u8, couleur en
+/// i32 ARGB, puis drapeau de confiance (chaîne `"true"`/`"false"`, déplacé
+/// depuis PlayerList en 2168) et hash de profil. Réf : schéma
+/// `SerializedSkin.json` (1.26.60, ordinaux 0 à 20), gophertunnel `v1.63.0`
+/// `skin.go`, CloudburstProtocol `BedrockCodecHelper_v2168` `writeSkin`.
 fn write_serialized_skin(w: &mut ProtoWriter, skin: &SerializedSkin) {
     w.write_string(&skin.skin_id);
-    w.write_string(&skin.play_fab_id);
     w.write_string(&skin.skin_resource_patch);
     // Skin image data
     w.write_u32_le(skin.skin_width);
@@ -2139,6 +2142,7 @@ mod tests {
             entity_id: 1,
             username: "a".into(),
             xuid: String::new(),
+            play_fab_id: String::new(),
             platform_chat_id: String::new(),
             build_platform: PlayerListAdd::BUILD_PLATFORM_UNKNOWN,
             skin: SerializedSkin::default(),
@@ -2152,8 +2156,11 @@ mod tests {
         }
         .encode();
         let contains = |needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
-        // BuildPlatform -1 en i32 little-endian, juste après les trois chaînes.
-        assert!(contains(&[0x01, b'a', 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF]));
+        // BuildPlatform -1 en i32 little-endian, juste après les quatre chaînes
+        // (nom, xuid, playfab, platformChatId).
+        assert!(contains(&[
+            0x01, b'a', 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF
+        ]));
         // GeometryData `{}` puis version moteur, chaînes préfixées par leur longueur.
         let mut geometry = vec![2, b'{', b'}', crate::MINECRAFT_VERSION.len() as u8];
         geometry.extend_from_slice(crate::MINECRAFT_VERSION.as_bytes());
@@ -2167,6 +2174,7 @@ mod tests {
             entity_id: 1,
             username: String::new(),
             xuid: String::new(),
+            play_fab_id: String::new(),
             platform_chat_id: String::new(),
             build_platform: PlayerListAdd::BUILD_PLATFORM_UNKNOWN,
             skin: SerializedSkin::default(),
