@@ -931,6 +931,7 @@ pub mod trading_generator;
 pub mod trading_vanilla;
 #[allow(dead_code)]
 pub mod transfer;
+pub mod transport;
 #[allow(dead_code)]
 pub mod trap_chest_loot;
 #[allow(dead_code)]
@@ -1062,6 +1063,7 @@ use mc_rs_raknet::RakNetServer;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::time::{interval, Duration, MissedTickBehavior};
 use tracing::{error, info, warn};
+use transport::Transport;
 
 use crate::commands::{
     build_command_system, dispatch_command_line, CommandSource, ExecutionContext,
@@ -1152,8 +1154,8 @@ async fn main() {
 
     // Bind RakNet server
     let addr: SocketAddr = format!("0.0.0.0:{}", config.server.port).parse().unwrap();
-    let mut raknet = match RakNetServer::bind(addr, motd, server_guid).await {
-        Ok(s) => s,
+    let mut transport = match RakNetServer::bind(addr, motd, server_guid).await {
+        Ok(s) => Transport::new(s),
         Err(e) => {
             error!("Failed to bind: {}", e);
             return;
@@ -1537,7 +1539,7 @@ async fn main() {
         }
         tokio::select! {
             // Receive UDP packets (this awaits until data arrives)
-            result = raknet.recv_and_process() => {
+            result = transport.recv_and_process() => {
                 crate::watchdog::checkpoint(1); // recv_and_process
                 if !result {
                     continue;
@@ -1545,7 +1547,7 @@ async fn main() {
 
                 // Accept new peers
                 crate::watchdog::checkpoint(2); // accept_peers
-                while let Some(peer) = raknet.accept() {
+                while let Some(peer) = transport.accept() {
                     let addr = peer.addr;
                     info!("New peer: {}", addr);
                     let conn = Connection::new(
@@ -1570,7 +1572,7 @@ async fn main() {
                 process_peer_events(
                     &mut peers,
                     &mut connections,
-                    &mut raknet,
+                    &mut transport,
                     &mut registry,
                     &mut item_entities,
                     &mut passive_entities,
@@ -1632,7 +1634,7 @@ async fn main() {
                         + passive_entities.falling_blocks.len()
                         + passive_entities.xp_orbs.len())
                         as u32;
-                    let sessions = raknet.session_count() as u32;
+                    let sessions = transport.session_count() as u32;
                     // Live values (peuvent changer via commandes /difficulty, /gamemode, etc.)
                     let live_difficulty = server_state
                         .persistent
@@ -1697,8 +1699,8 @@ async fn main() {
                     }
                 }
 
-                crate::watchdog::checkpoint(5); // raknet.tick_sessions
-                raknet.tick_sessions().await;
+                crate::watchdog::checkpoint(5); // transport.tick_sessions
+                transport.tick_sessions().await;
 
                 crate::watchdog::checkpoint(6); // world_tick
                 // World tick (day/night cycle, weather)
@@ -1714,7 +1716,7 @@ async fn main() {
                                         &time_bytes,
                                     );
                                     let prepared = conn.prepare_for_send(pkt);
-                                    raknet.send_to_session(addr, prepared, Reliability::ReliableOrdered, false);
+                                    transport.send_to_session(addr, prepared, Reliability::ReliableOrdered, false);
                                 }
                             }
                         }
@@ -1735,7 +1737,7 @@ async fn main() {
                         world_gametick_fired = true;
                         for pkt in conn.tick_game_state() {
                             let prepared = conn.prepare_for_send(pkt);
-                            raknet.send_to_session(
+                            transport.send_to_session(
                                 addr,
                                 prepared,
                                 Reliability::ReliableOrdered,
@@ -1751,7 +1753,7 @@ async fn main() {
                         &mut liquid_flows,
                         &worlds,
                         &mut connections,
-                        &mut raknet,
+                        &mut transport,
                         &mut item_entities,
                     );
                 }
@@ -1798,7 +1800,7 @@ async fn main() {
                         let bytes = conn
                             .encode_compressed_packet(packet_id::BLOCK_ACTOR_DATA, &payload);
                         let prepared = conn.prepare_for_send(bytes);
-                        raknet.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
+                        transport.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
                     }
                 }
 
@@ -1829,7 +1831,7 @@ async fn main() {
                         &open_pkt.encode(),
                     );
                     let prepared = conn.prepare_for_send(bytes);
-                    raknet.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
+                    transport.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
                     tracing::info!(
                         "[{}] Opened block UI type={} at {:?}",
                         addr, window_type, pos
@@ -1885,7 +1887,7 @@ async fn main() {
                     let open_bytes = conn
                         .encode_compressed_packet(packet_id::CONTAINER_OPEN, &open_pkt.encode());
                     let prepared = conn.prepare_for_send(open_bytes);
-                    raknet.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
+                    transport.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
                     // InventoryContent : 27 slots du chest.
                     let items: Vec<_> = data
                         .slots
@@ -1901,7 +1903,7 @@ async fn main() {
                     let bytes =
                         conn.encode_compressed_packet(packet_id::INVENTORY_CONTENT, &content);
                     let prepared = conn.prepare_for_send(bytes);
-                    raknet.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
+                    transport.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
                     tracing::info!(
                         "[{}] Opened chest at ({},{},{}) — viewers={}, slots={}",
                         addr,
@@ -1994,7 +1996,7 @@ async fn main() {
                             }
                             DE::SpawnCrystal { position } => {
                                 let rid =
-                                    spawn_end_crystal(&mut connections, &mut raknet, position);
+                                    spawn_end_crystal(&mut connections, &mut transport, position);
                                 dragon_fight.on_crystal_spawned(rid);
                             }
                             // Barre de boss : gérée par la logique is_boss existante.
@@ -2033,7 +2035,7 @@ async fn main() {
                         let chunk_responses = conn.send_queued_chunks();
                         for resp in chunk_responses {
                             let prepared = conn.prepare_for_send(resp);
-                            raknet.send_to_session(addr, prepared, Reliability::ReliableOrdered, false);
+                            transport.send_to_session(addr, prepared, Reliability::ReliableOrdered, false);
                         }
                     }
                 }
@@ -2057,7 +2059,7 @@ async fn main() {
                 for update in item_tick_result.movement_updates.drain(..) {
                     broadcast_entity_movement_culled(
                         &mut connections,
-                        &mut raknet,
+                        &mut transport,
                         &update.add_packet,
                         packet_id::ADD_ITEM_ACTOR,
                         &update.move_packet,
@@ -2072,7 +2074,7 @@ async fn main() {
                     let remove_bytes = entity.remove_packet();
                     broadcast_entity_remove_culled(
                         &mut connections,
-                        &mut raknet,
+                        &mut transport,
                         entity.entity_unique_id,
                         &remove_bytes,
                     );
@@ -2125,7 +2127,7 @@ async fn main() {
                     );
 
                     for packet in sync_packets {
-                        raknet.send_to_session(
+                        transport.send_to_session(
                             &pickup.player_addr,
                             packet,
                             Reliability::ReliableOrdered,
@@ -2156,7 +2158,7 @@ async fn main() {
                             &take_bytes,
                         );
                         let take_prepared = conn.prepare_for_send(take_pkt);
-                        raknet.send_to_session(
+                        transport.send_to_session(
                             addr,
                             take_prepared,
                             Reliability::ReliableOrdered,
@@ -2168,7 +2170,7 @@ async fn main() {
                             &remove_bytes,
                         );
                         let remove_prepared = conn.prepare_for_send(remove_pkt);
-                        raknet.send_to_session(
+                        transport.send_to_session(
                             addr,
                             remove_prepared,
                             Reliability::ReliableOrdered,
@@ -2211,7 +2213,7 @@ async fn main() {
                                     &move_pkt,
                                 );
                                 let prep = conn.prepare_for_send(pkt);
-                                raknet.send_to_session(
+                                transport.send_to_session(
                                     addr,
                                     prep,
                                     Reliability::ReliableOrdered,
@@ -2224,7 +2226,7 @@ async fn main() {
                     for (uid, remove_pkt) in orb_tick.despawns {
                         broadcast_entity_remove_culled(
                             &mut connections,
-                            &mut raknet,
+                            &mut transport,
                             uid,
                             &remove_pkt,
                         );
@@ -2234,7 +2236,7 @@ async fn main() {
                     for (player_rid, xp, uid, remove_pkt) in orb_tick.pickups {
                         broadcast_entity_remove_culled(
                             &mut connections,
-                            &mut raknet,
+                            &mut transport,
                             uid,
                             &remove_pkt,
                         );
@@ -2252,7 +2254,7 @@ async fn main() {
 
                 crate::watchdog::checkpoint(9); // mob_tick
                 // Fix deadlock : on NE tient PAS le guard `chunk_cache` pendant
-                // les envois réseau (raknet.send_to_session). On collecte le
+                // les envois réseau (transport.send_to_session). On collecte le
                 // résultat du tick sous lock, on relâche le guard, PUIS on
                 // émet les paquets. Tenir un std::sync::Mutex pendant un appel
                 // réseau potentiellement bloquant est une cause de gel.
@@ -2307,7 +2309,7 @@ async fn main() {
                     for update in tick_result.movement_updates {
                         broadcast_entity_movement_culled(
                             &mut connections,
-                            &mut raknet,
+                            &mut transport,
                             &update.add_packet,
                             packet_id::ADD_ACTOR,
                             &update.move_packet,
@@ -2331,13 +2333,13 @@ async fn main() {
                                 let swing = crate::combat_packets::arm_swing(attacker_runtime_id);
                                 broadcast_packet_all(
                                     &mut connections,
-                                    &mut raknet,
+                                    &mut transport,
                                     packet_id::ANIMATE,
                                     &swing,
                                 );
                                 apply_mob_attack_to_player(
                                     &mut connections,
-                                    &mut raknet,
+                                    &mut transport,
                                     attacker_runtime_id,
                                     attacker_position,
                                     target_runtime_id,
@@ -2350,7 +2352,7 @@ async fn main() {
                             } => {
                                 apply_mob_explosion(
                                     &mut connections,
-                                    &mut raknet,
+                                    &mut transport,
                                     &mut mob_entities,
                                     &dim_cache_arc,
                                     attacker_runtime_id,
@@ -2377,7 +2379,7 @@ async fn main() {
                                 .encode();
                                 broadcast_packet_all(
                                     &mut connections,
-                                    &mut raknet,
+                                    &mut transport,
                                     packet_id::LEVEL_SOUND_EVENT,
                                     &shoot,
                                 );
@@ -2406,7 +2408,7 @@ async fn main() {
                         let remove_bytes = mob.remove_packet();
                         broadcast_entity_remove_culled(
                             &mut connections,
-                            &mut raknet,
+                            &mut transport,
                             mob.base.entity_unique_id,
                             &remove_bytes,
                         );
@@ -2418,7 +2420,7 @@ async fn main() {
                                 let pkt =
                                     conn.encode_compressed_packet(packet_id::SET_ACTOR_DATA, &bytes);
                                 let prep = conn.prepare_for_send(pkt);
-                                raknet.send_to_session(addr, prep, Reliability::ReliableOrdered, true);
+                                transport.send_to_session(addr, prep, Reliability::ReliableOrdered, true);
                             }
                         }
                     }
@@ -2428,7 +2430,7 @@ async fn main() {
                         apply_mob_damage_broadcast(
                             &mut mob_entities,
                             &mut connections,
-                            &mut raknet,
+                            &mut transport,
                             &mut item_entities,
                             &mut passive_entities,
                             id,
@@ -2447,7 +2449,7 @@ async fn main() {
                         .encode();
                         broadcast_packet_all(
                             &mut connections,
-                            &mut raknet,
+                            &mut transport,
                             packet_id::UPDATE_BLOCK,
                             &payload,
                         );
@@ -2471,7 +2473,7 @@ async fn main() {
                     for update in ar.movement_updates {
                         broadcast_entity_movement_culled(
                             &mut connections,
-                            &mut raknet,
+                            &mut transport,
                             &update.add_packet,
                             packet_id::ADD_ACTOR,
                             &update.move_packet,
@@ -2485,7 +2487,7 @@ async fn main() {
                         let remove_bytes = arrow.remove_packet();
                         broadcast_entity_remove_culled(
                             &mut connections,
-                            &mut raknet,
+                            &mut transport,
                             arrow.base.entity_unique_id,
                             &remove_bytes,
                         );
@@ -2499,13 +2501,13 @@ async fn main() {
                         .encode();
                         broadcast_packet_all(
                             &mut connections,
-                            &mut raknet,
+                            &mut transport,
                             packet_id::LEVEL_SOUND_EVENT,
                             &thud,
                         );
                         apply_mob_attack_to_player(
                             &mut connections,
-                            &mut raknet,
+                            &mut transport,
                             hit.shooter_runtime_id,
                             hit.from_position,
                             hit.target_runtime_id,
@@ -2537,7 +2539,7 @@ async fn main() {
                 for sound in ambient_sounds {
                     broadcast_packet_all(
                         &mut connections,
-                        &mut raknet,
+                        &mut transport,
                         packet_id::LEVEL_SOUND_EVENT,
                         &sound,
                     );
@@ -2571,7 +2573,7 @@ async fn main() {
                     for bytes in boss_bars {
                         broadcast_packet_all(
                             &mut connections,
-                            &mut raknet,
+                            &mut transport,
                             packet_id::BOSS_EVENT,
                             &bytes,
                         );
@@ -2581,7 +2583,7 @@ async fn main() {
                         let bytes = crate::visuals::boss_hide(*old);
                         broadcast_packet_all(
                             &mut connections,
-                            &mut raknet,
+                            &mut transport,
                             packet_id::BOSS_EVENT,
                             &bytes,
                         );
@@ -2594,7 +2596,7 @@ async fn main() {
                     entity_visibility_scan_counter = 0;
                     entity_visibility_scan(
                         &mut connections,
-                        &mut raknet,
+                        &mut transport,
                         &item_entities,
                         &mob_entities,
                     );
@@ -2617,7 +2619,7 @@ async fn main() {
                 process_peer_events(
                     &mut peers,
                     &mut connections,
-                    &mut raknet,
+                    &mut transport,
                     &mut registry,
                     &mut item_entities,
                     &mut passive_entities,
@@ -2643,7 +2645,7 @@ async fn main() {
                             &command_system,
                             &mut connections,
                             &mut peers,
-                            &mut raknet,
+                            &mut transport,
                             &mut registry,
                             &mut item_entities,
                             &mut mob_entities,
@@ -2674,7 +2676,7 @@ async fn main() {
                         &command_system,
                         &mut connections,
                         &mut peers,
-                        &mut raknet,
+                        &mut transport,
                         &mut registry,
                         &mut item_entities,
                         &mut mob_entities,
@@ -2696,7 +2698,7 @@ async fn main() {
 /// de vue. Utilisé quand un mob est tué par un joueur.
 fn spawn_and_broadcast_xp_orb(
     connections: &mut HashMap<SocketAddr, Connection>,
-    raknet: &mut RakNetServer,
+    transport: &mut Transport,
     passive_entities: &mut crate::passive_entities::PassiveEntityManager,
     position: [f32; 3],
     xp: u32,
@@ -2712,7 +2714,7 @@ fn spawn_and_broadcast_xp_orb(
         conn.visible_entities.insert(uid);
         let pkt = conn.encode_compressed_packet(packet_id::ADD_ACTOR, &add_bytes);
         let prepared = conn.prepare_for_send(pkt);
-        raknet.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
+        transport.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
     }
 }
 
@@ -2722,7 +2724,7 @@ fn tick_liquids(
     flows: &mut [crate::liquid_flow::LiquidFlow; 3],
     worlds: &crate::world::worlds::Worlds,
     connections: &mut HashMap<SocketAddr, Connection>,
-    raknet: &mut RakNetServer,
+    transport: &mut Transport,
     item_entities: &mut ItemEntityManager,
 ) {
     for (dim, flow) in flows.iter_mut().enumerate() {
@@ -2758,7 +2760,7 @@ fn tick_liquids(
                 if conn.is_in_game() && conn.current_dimension == dim {
                     let pkt = conn.encode_compressed_packet(packet_id::UPDATE_BLOCK, &payload);
                     let prepared = conn.prepare_for_send(pkt);
-                    raknet.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
+                    transport.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
                 }
             }
         }
@@ -2777,7 +2779,7 @@ fn tick_liquids(
                 spawn_and_broadcast_item_entity(
                     "liquid",
                     connections,
-                    raknet,
+                    transport,
                     item_entities,
                     PendingItemEntitySpawn::with_scatter(drop, center),
                 );
@@ -2789,7 +2791,7 @@ fn tick_liquids(
 fn spawn_and_broadcast_item_entity(
     log_context: &str,
     connections: &mut HashMap<SocketAddr, Connection>,
-    raknet: &mut RakNetServer,
+    transport: &mut Transport,
     item_entities: &mut ItemEntityManager,
     spawn: PendingItemEntitySpawn,
 ) {
@@ -2830,7 +2832,7 @@ fn spawn_and_broadcast_item_entity(
             add_item_bytes.len()
         );
         let prepared = other_conn.prepare_for_send(pkt);
-        raknet.send_to_session(other_addr, prepared, Reliability::ReliableOrdered, true);
+        transport.send_to_session(other_addr, prepared, Reliability::ReliableOrdered, true);
     }
 }
 
@@ -2845,7 +2847,7 @@ fn spawn_and_broadcast_item_entity(
 /// Utilisé pour les événements globaux (sons, particules d'explosion).
 fn broadcast_packet_all(
     connections: &mut HashMap<SocketAddr, Connection>,
-    raknet: &mut RakNetServer,
+    transport: &mut Transport,
     packet_id: u32,
     payload: &[u8],
 ) {
@@ -2853,7 +2855,7 @@ fn broadcast_packet_all(
         if conn.is_in_game() {
             let pkt = conn.encode_compressed_packet(packet_id, payload);
             let prep = conn.prepare_for_send(pkt);
-            raknet.send_to_session(addr, prep, Reliability::ReliableOrdered, false);
+            transport.send_to_session(addr, prep, Reliability::ReliableOrdered, false);
         }
     }
 }
@@ -2876,7 +2878,7 @@ fn difficulty_damage_multiplier(difficulty_id: i32) -> f32 {
 fn apply_mob_damage_broadcast(
     mob_entities: &mut crate::mob_entities::MobEntityManager,
     connections: &mut HashMap<SocketAddr, Connection>,
-    raknet: &mut RakNetServer,
+    transport: &mut Transport,
     item_entities: &mut crate::item_entities::ItemEntityManager,
     passive_entities: &mut crate::passive_entities::PassiveEntityManager,
     runtime_id: u64,
@@ -2907,7 +2909,7 @@ fn apply_mob_damage_broadcast(
             LevelSoundEvent::HURT
         };
         let snd = LevelSoundEvent::actor_sound(sid, spos, stype, suid, false).encode();
-        broadcast_packet_all(connections, raknet, packet_id::LEVEL_SOUND_EVENT, &snd);
+        broadcast_packet_all(connections, transport, packet_id::LEVEL_SOUND_EVENT, &snd);
     }
 
     if let Some(update_bytes) = result.update_attributes_packet {
@@ -2917,13 +2919,13 @@ fn apply_mob_damage_broadcast(
                 let pkt =
                     conn.encode_compressed_packet(packet_id::UPDATE_ATTRIBUTES, &update_bytes);
                 let prep = conn.prepare_for_send(pkt);
-                raknet.send_to_session(addr, prep, Reliability::ReliableOrdered, true);
+                transport.send_to_session(addr, prep, Reliability::ReliableOrdered, true);
             }
         }
     }
 
     if let Some(remove_bytes) = result.remove_packet {
-        broadcast_entity_remove_culled(connections, raknet, unique, &remove_bytes);
+        broadcast_entity_remove_culled(connections, transport, unique, &remove_bytes);
     }
 
     if let Some(death_position) = result.death_position {
@@ -2931,7 +2933,7 @@ fn apply_mob_damage_broadcast(
             spawn_and_broadcast_item_entity(
                 "mob-death",
                 connections,
-                raknet,
+                transport,
                 item_entities,
                 PendingItemEntitySpawn::with_scatter(drop, death_position),
             );
@@ -2949,7 +2951,7 @@ fn apply_mob_damage_broadcast(
                 if xp > 0 {
                     spawn_and_broadcast_xp_orb(
                         connections,
-                        raknet,
+                        transport,
                         passive_entities,
                         death_position,
                         xp,
@@ -2964,7 +2966,7 @@ fn apply_mob_damage_broadcast(
 /// broadcast hurt/knockback et gère la mort/respawn — calque du chemin PvP.
 fn apply_mob_attack_to_player(
     connections: &mut HashMap<SocketAddr, Connection>,
-    raknet: &mut RakNetServer,
+    transport: &mut Transport,
     attacker_runtime_id: u64,
     attacker_position: [f32; 3],
     target_runtime_id: u64,
@@ -3018,7 +3020,7 @@ fn apply_mob_attack_to_player(
             if other_conn.is_in_game() {
                 let pkt = other_conn.encode_compressed_packet(packet_id::ACTOR_EVENT, &hurt_bytes);
                 let prep = other_conn.prepare_for_send(pkt);
-                raknet.send_to_session(other_addr, prep, Reliability::ReliableOrdered, true);
+                transport.send_to_session(other_addr, prep, Reliability::ReliableOrdered, true);
             }
         }
     }
@@ -3030,7 +3032,7 @@ fn apply_mob_attack_to_player(
                 crate::combat_packets::encode_set_actor_motion(target_rid, [kx, ky, kz], tick);
             let pkt = tc.encode_compressed_packet(packet_id::SET_ACTOR_MOTION, &bytes);
             let prep = tc.prepare_for_send(pkt);
-            raknet.send_to_session(&tgt_addr, prep, Reliability::ReliableOrdered, false);
+            transport.send_to_session(&tgt_addr, prep, Reliability::ReliableOrdered, false);
         }
     }
 
@@ -3041,7 +3043,7 @@ fn apply_mob_attack_to_player(
             if other_conn.is_in_game() {
                 let pkt = other_conn.encode_compressed_packet(packet_id::ACTOR_EVENT, &death_bytes);
                 let prep = other_conn.prepare_for_send(pkt);
-                raknet.send_to_session(other_addr, prep, Reliability::ReliableOrdered, true);
+                transport.send_to_session(other_addr, prep, Reliability::ReliableOrdered, true);
             }
         }
         if let Some(tc) = connections.get_mut(&tgt_addr) {
@@ -3060,7 +3062,7 @@ fn apply_mob_attack_to_player(
             );
             let pkt = tc.encode_compressed_packet(packet_id::RESPAWN, &respawn_bytes);
             let prep = tc.prepare_for_send(pkt);
-            raknet.send_to_session(&tgt_addr, prep, Reliability::ReliableOrdered, true);
+            transport.send_to_session(&tgt_addr, prep, Reliability::ReliableOrdered, true);
         }
     }
 }
@@ -3070,7 +3072,7 @@ fn apply_mob_attack_to_player(
 /// chemin combat) et retire le mob. Réutilise `explosion::Explosion`.
 fn apply_mob_explosion(
     connections: &mut HashMap<SocketAddr, Connection>,
-    raknet: &mut RakNetServer,
+    transport: &mut Transport,
     mob_entities: &mut crate::mob_entities::MobEntityManager,
     chunk_cache: &std::sync::Arc<std::sync::Mutex<ChunkCache>>,
     attacker_runtime_id: u64,
@@ -3089,9 +3091,9 @@ fn apply_mob_explosion(
         event_data: 0,
     }
     .encode();
-    broadcast_packet_all(connections, raknet, packet_id::LEVEL_EVENT, &particle);
+    broadcast_packet_all(connections, transport, packet_id::LEVEL_EVENT, &particle);
     let boom = LevelSoundEvent::world_sound(LevelSoundEvent::EXPLODE, center).encode();
-    broadcast_packet_all(connections, raknet, packet_id::LEVEL_SOUND_EVENT, &boom);
+    broadcast_packet_all(connections, transport, packet_id::LEVEL_SOUND_EVENT, &boom);
 
     // 1) Calcul des blocs détruits + mise à air (sous lock, sans I/O réseau).
     let destroyed: Vec<[i32; 3]> = if let Ok(mut cache) = chunk_cache.lock() {
@@ -3124,7 +3126,7 @@ fn apply_mob_explosion(
             if conn.is_in_game() {
                 let pkt = conn.encode_compressed_packet(packet_id::UPDATE_BLOCK, &payload);
                 let prep = conn.prepare_for_send(pkt);
-                raknet.send_to_session(addr, prep, Reliability::ReliableOrdered, true);
+                transport.send_to_session(addr, prep, Reliability::ReliableOrdered, true);
             }
         }
     }
@@ -3140,7 +3142,14 @@ fn apply_mob_explosion(
         })
         .collect();
     for (rid, dmg) in targets {
-        apply_mob_attack_to_player(connections, raknet, attacker_runtime_id, center, rid, dmg);
+        apply_mob_attack_to_player(
+            connections,
+            transport,
+            attacker_runtime_id,
+            center,
+            rid,
+            dmg,
+        );
     }
 
     // 4) Le creeper meurt dans l'explosion : retrait + broadcast RemoveEntity.
@@ -3148,7 +3157,7 @@ fn apply_mob_explosion(
         let remove_bytes = removed.remove_packet();
         broadcast_entity_remove_culled(
             connections,
-            raknet,
+            transport,
             removed.base.entity_unique_id,
             &remove_bytes,
         );
@@ -3163,7 +3172,7 @@ fn apply_mob_explosion(
 /// et renvoie son `entity_runtime_id` (suivi par le `DragonFightManager`).
 fn spawn_end_crystal(
     connections: &mut HashMap<SocketAddr, Connection>,
-    raknet: &mut RakNetServer,
+    transport: &mut Transport,
     position: [f32; 3],
 ) -> u64 {
     let uid = crate::player_registry::next_entity_id();
@@ -3187,7 +3196,7 @@ fn spawn_end_crystal(
             conn.visible_entities.insert(uid);
             let pkt = conn.encode_compressed_packet(packet_id::ADD_ACTOR, &add);
             let prep = conn.prepare_for_send(pkt);
-            raknet.send_to_session(addr, prep, Reliability::ReliableOrdered, true);
+            transport.send_to_session(addr, prep, Reliability::ReliableOrdered, true);
         }
     }
     rid
@@ -3230,7 +3239,7 @@ fn active_dimensions(connections: &HashMap<SocketAddr, Connection>) -> Vec<i32> 
 #[allow(clippy::too_many_arguments)]
 fn broadcast_entity_movement_culled(
     connections: &mut HashMap<SocketAddr, Connection>,
-    raknet: &mut RakNetServer,
+    transport: &mut Transport,
     add_packet: &[u8],
     add_packet_id: u32,
     move_packet: &[u8],
@@ -3275,7 +3284,7 @@ fn broadcast_entity_movement_culled(
                     )
                 });
                 let prepared = conn.prepare_for_send(remove_batch.clone());
-                raknet.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
+                transport.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
             }
             continue;
         }
@@ -3299,19 +3308,19 @@ fn broadcast_entity_movement_culled(
                     )
                 });
                 let prepared = conn.prepare_for_send(remove_batch.clone());
-                raknet.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
+                transport.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
                 continue;
             }
             entity_culling::VisibilityTransition::JustEntered => {
                 let prepared = conn.prepare_for_send(shared_add.clone());
-                raknet.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
+                transport.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
             }
             entity_culling::VisibilityTransition::StillVisible => {}
         }
         let move_prepared = conn.prepare_for_send(shared_move.clone());
-        raknet.send_to_session(addr, move_prepared, Reliability::ReliableOrdered, false);
+        transport.send_to_session(addr, move_prepared, Reliability::ReliableOrdered, false);
         let motion_prepared = conn.prepare_for_send(shared_motion.clone());
-        raknet.send_to_session(addr, motion_prepared, Reliability::ReliableOrdered, false);
+        transport.send_to_session(addr, motion_prepared, Reliability::ReliableOrdered, false);
     }
 }
 
@@ -3321,7 +3330,7 @@ fn broadcast_entity_movement_culled(
 /// Shared batch encoding : encode une seule fois avec Zlib, clone par recipient.
 fn broadcast_entity_remove_culled(
     connections: &mut HashMap<SocketAddr, Connection>,
-    raknet: &mut RakNetServer,
+    transport: &mut Transport,
     entity_unique_id: i64,
     remove_bytes: &[u8],
 ) {
@@ -3338,7 +3347,7 @@ fn broadcast_entity_remove_culled(
             continue;
         }
         let prepared = conn.prepare_for_send(shared.clone());
-        raknet.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
+        transport.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
     }
 }
 
@@ -3352,7 +3361,7 @@ fn broadcast_entity_remove_culled(
 /// aucun trafic — c'est tout l'intérêt du culling.
 fn entity_visibility_scan(
     connections: &mut HashMap<SocketAddr, Connection>,
-    raknet: &mut RakNetServer,
+    transport: &mut Transport,
     item_entities: &crate::item_entities::ItemEntityManager,
     mob_entities: &crate::mob_entities::MobEntityManager,
 ) {
@@ -3394,13 +3403,13 @@ fn entity_visibility_scan(
         if !conn.is_in_game() {
             continue;
         }
-        scan_for_player(raknet, addr, conn, &item_snapshot);
-        scan_for_player(raknet, addr, conn, &mob_snapshot);
+        scan_for_player(transport, addr, conn, &item_snapshot);
+        scan_for_player(transport, addr, conn, &mob_snapshot);
     }
 }
 
 fn scan_for_player(
-    raknet: &mut RakNetServer,
+    transport: &mut Transport,
     addr: &SocketAddr,
     conn: &mut Connection,
     entities: &[(i64, [f32; 3], i32, Vec<u8>)],
@@ -3416,7 +3425,7 @@ fn scan_for_player(
                 .encode();
                 let pkt = conn.encode_compressed_packet(packet_id::REMOVE_ACTOR, &remove_bytes);
                 let prepared = conn.prepare_for_send(pkt);
-                raknet.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
+                transport.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
             }
             continue;
         }
@@ -3432,7 +3441,7 @@ fn scan_for_player(
             | entity_culling::VisibilityTransition::StillVisible => continue,
             entity_culling::VisibilityTransition::JustEntered => {
                 let prepared = conn.prepare_for_send(shared_add.clone());
-                raknet.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
+                transport.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
             }
             entity_culling::VisibilityTransition::JustLeft => {
                 let remove_bytes = mc_rs_proto::packets::player::RemoveEntity {
@@ -3441,7 +3450,7 @@ fn scan_for_player(
                 .encode();
                 let pkt = conn.encode_compressed_packet(packet_id::REMOVE_ACTOR, &remove_bytes);
                 let prepared = conn.prepare_for_send(pkt);
-                raknet.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
+                transport.send_to_session(addr, prepared, Reliability::ReliableOrdered, true);
             }
         }
     }
@@ -3451,7 +3460,7 @@ fn scan_for_player(
 fn process_peer_events(
     peers: &mut HashMap<SocketAddr, mc_rs_raknet::RakNetPeer>,
     connections: &mut HashMap<SocketAddr, Connection>,
-    raknet: &mut RakNetServer,
+    transport: &mut Transport,
     registry: &mut PlayerRegistry,
     item_entities: &mut ItemEntityManager,
     passive_entities: &mut crate::passive_entities::PassiveEntityManager,
@@ -3557,7 +3566,12 @@ fn process_peer_events(
 
                     // Send responses to this player
                     for response in responses {
-                        raknet.send_to_session(&addr, response, Reliability::ReliableOrdered, true);
+                        transport.send_to_session(
+                            &addr,
+                            response,
+                            Reliability::ReliableOrdered,
+                            true,
+                        );
                     }
 
                     // If player just joined, broadcast to others
@@ -3642,7 +3656,7 @@ fn process_peer_events(
                                     &player_list_add,
                                 );
                                 let prepared = other_conn.prepare_for_send(pkt);
-                                raknet.send_to_session(
+                                transport.send_to_session(
                                     other_addr,
                                     prepared,
                                     Reliability::ReliableOrdered,
@@ -3656,7 +3670,7 @@ fn process_peer_events(
                                         &add_player_bytes,
                                     );
                                     let prepared = other_conn.prepare_for_send(pkt);
-                                    raknet.send_to_session(
+                                    transport.send_to_session(
                                         other_addr,
                                         prepared,
                                         Reliability::ReliableOrdered,
@@ -3701,7 +3715,7 @@ fn process_peer_events(
                                     &entity.add_actor_packet(),
                                 );
                                 let prepared = joined_conn.prepare_for_send(pkt);
-                                raknet.send_to_session(
+                                transport.send_to_session(
                                     &addr,
                                     prepared,
                                     Reliability::ReliableOrdered,
@@ -3723,7 +3737,7 @@ fn process_peer_events(
                                     &entity.add_actor_packet(),
                                 );
                                 let prepared = joined_conn.prepare_for_send(pkt);
-                                raknet.send_to_session(
+                                transport.send_to_session(
                                     &addr,
                                     prepared,
                                     Reliability::ReliableOrdered,
@@ -3737,7 +3751,7 @@ fn process_peer_events(
                             command_system,
                             connections,
                             peers,
-                            raknet,
+                            transport,
                             registry,
                             item_entities,
                             mob_entities,
@@ -3811,7 +3825,7 @@ fn process_peer_events(
                                     .clone(),
                             };
                             let prepared = other_conn.prepare_for_send(shared);
-                            raknet.send_to_session(
+                            transport.send_to_session(
                                 other_addr,
                                 prepared,
                                 Reliability::ReliableOrdered,
@@ -3830,7 +3844,7 @@ fn process_peer_events(
                             command_system,
                             connections,
                             peers,
-                            raknet,
+                            transport,
                             registry,
                             item_entities,
                             mob_entities,
@@ -3850,7 +3864,7 @@ fn process_peer_events(
                             command_system,
                             connections,
                             peers,
-                            raknet,
+                            transport,
                             registry,
                             item_entities,
                             mob_entities,
@@ -3867,7 +3881,7 @@ fn process_peer_events(
                         spawn_and_broadcast_item_entity(
                             &log_context,
                             connections,
-                            raknet,
+                            transport,
                             item_entities,
                             spawn,
                         );
@@ -3879,7 +3893,7 @@ fn process_peer_events(
                         for size in crate::passive_entities::split_into_orb_sizes(xp) {
                             spawn_and_broadcast_xp_orb(
                                 connections,
-                                raknet,
+                                transport,
                                 passive_entities,
                                 position,
                                 size,
@@ -3963,7 +3977,7 @@ fn process_peer_events(
                                                     &meta_bytes,
                                                 );
                                                 let prep = c.prepare_for_send(pkt);
-                                                raknet.send_to_session(
+                                                transport.send_to_session(
                                                     a,
                                                     prep,
                                                     Reliability::ReliableOrdered,
@@ -3976,7 +3990,7 @@ fn process_peer_events(
                                             spawn_and_broadcast_item_entity(
                                                 "sheep-shear",
                                                 connections,
-                                                raknet,
+                                                transport,
                                                 item_entities,
                                                 PendingItemEntitySpawn::with_scatter(drop, pos),
                                             );
@@ -4065,7 +4079,7 @@ fn process_peer_events(
                                                 &hurt_bytes,
                                             );
                                             let prep = other_conn.prepare_for_send(pkt);
-                                            raknet.send_to_session(
+                                            transport.send_to_session(
                                                 other_addr,
                                                 prep,
                                                 Reliability::ReliableOrdered,
@@ -4089,7 +4103,7 @@ fn process_peer_events(
                                             &bytes,
                                         );
                                         let prep = tc.prepare_for_send(pkt);
-                                        raknet.send_to_session(
+                                        transport.send_to_session(
                                             &tgt_addr,
                                             prep,
                                             Reliability::ReliableOrdered,
@@ -4109,7 +4123,7 @@ fn process_peer_events(
                                                 &death_bytes,
                                             );
                                             let prep = other_conn.prepare_for_send(pkt);
-                                            raknet.send_to_session(
+                                            transport.send_to_session(
                                                 other_addr,
                                                 prep,
                                                 Reliability::ReliableOrdered,
@@ -4139,7 +4153,7 @@ fn process_peer_events(
                                             &respawn_bytes,
                                         );
                                         let prep = tc.prepare_for_send(pkt);
-                                        raknet.send_to_session(
+                                        transport.send_to_session(
                                             &tgt_addr,
                                             prep,
                                             Reliability::ReliableOrdered,
@@ -4164,7 +4178,7 @@ fn process_peer_events(
                                 entity_unique_id: uid,
                             }
                             .encode();
-                            broadcast_entity_remove_culled(connections, raknet, uid, &remove);
+                            broadcast_entity_remove_culled(connections, transport, uid, &remove);
                             info!(
                                 "[dragon] End crystal détruit (rid={})",
                                 attack.target_runtime_id
@@ -4196,7 +4210,7 @@ fn process_peer_events(
                         apply_mob_damage_broadcast(
                             mob_entities,
                             connections,
-                            raknet,
+                            transport,
                             item_entities,
                             passive_entities,
                             attack.target_runtime_id,
@@ -4278,7 +4292,7 @@ fn process_peer_events(
                                     &remove_entity,
                                 );
                                 let prepared = other_conn.prepare_for_send(pkt);
-                                raknet.send_to_session(
+                                transport.send_to_session(
                                     other_addr,
                                     prepared,
                                     Reliability::ReliableOrdered,
@@ -4290,7 +4304,7 @@ fn process_peer_events(
                                     &player_list_remove,
                                 );
                                 let prepared = other_conn.prepare_for_send(pkt);
-                                raknet.send_to_session(
+                                transport.send_to_session(
                                     other_addr,
                                     prepared,
                                     Reliability::ReliableOrdered,
@@ -4303,7 +4317,7 @@ fn process_peer_events(
                             command_system,
                             connections,
                             peers,
-                            raknet,
+                            transport,
                             registry,
                             item_entities,
                             mob_entities,
