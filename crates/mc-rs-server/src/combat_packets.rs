@@ -44,8 +44,9 @@ pub fn death_animation(runtime_entity_id: u64) -> Vec<u8> {
 
 // ── Animate (S→C, 0x2C) ─────────────────────────────────────────────────────
 
-/// `AnimatePacket` (protocol 975) : u8 action, VarU64 actorRuntimeId, f32 LE
-/// data, optional string swingSource. Réf PMMP `AnimatePacket::encodePayload`.
+/// `AnimatePacket` (protocol 2225) : u8 action, VarU64 actorRuntimeId, f32 LE
+/// data, optional string swingSource, u8 hand (2225). `HandSlot::MainHand = 0`.
+/// Réf : gophertunnel `v1.63.0` `packet/animate.go` (dernier champ `Hand`).
 pub fn arm_swing(runtime_entity_id: u64) -> Vec<u8> {
     const ACTION_SWING_ARM: u8 = 1;
     let mut w = ProtoWriter::with_capacity(16);
@@ -53,6 +54,7 @@ pub fn arm_swing(runtime_entity_id: u64) -> Vec<u8> {
     w.write_var_u64(runtime_entity_id);
     w.write_f32_le(0.0);
     w.write_bool(false); // pas de swingSource (Optional = false)
+    w.write_u8(0); // main hand
     w.into_bytes()
 }
 

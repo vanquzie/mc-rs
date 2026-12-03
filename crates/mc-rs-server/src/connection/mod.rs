@@ -567,6 +567,13 @@ impl Connection {
             // Préférence d'interface du four (2193) : dragonfly l'ignore
             // aussi (handler `nil`), le serveur n'a rien à en faire.
             (_, packet_id::SET_PLAYER_FURNACE_OPTIONS) => Vec::new(),
+            // Paquets C→S apparus en 1.26.60 (2225) : rien à en faire, mais les
+            // lister évite un « Unhandled packet » par frappe. Réf :
+            // `dev-docs/37C-RECHERCHE-1.26.62.md` § 16.
+            (_, packet_id::SERVERBOUND_STONECUTTER_SET_RECIPE)
+            | (_, packet_id::SERVERBOUND_MATCHMAKING_CANCEL)
+            | (_, packet_id::SERVERBOUND_CURSOR_ITEM_DRAG)
+            | (_, packet_id::SERVERBOUND_REGISTER_AUDIO_CONTENT) => Vec::new(),
 
             _ => {
                 info!(

@@ -66,6 +66,7 @@ impl ChunkColumn {
                 sub_chunk_count: self.sub_chunk_count,
                 cache_enabled: false,
                 payload,
+                client_biome_update: false,
             };
             self.cached_zlib_batch = Some(crate::connection::encode_shared_batch(
                 mc_rs_proto::packets::packet_id::LEVEL_CHUNK,

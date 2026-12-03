@@ -93,4 +93,18 @@ pub mod packet_id {
     pub const JIGSAW_STRUCTURE_DATA: u32 = 0x139;
     /// Formes de blocs (gophertunnel `IDVoxelShapes` = 337).
     pub const VOXEL_SHAPES: u32 = 0x151;
+
+    // ── Nouveaux paquets 1.26.60 (2225), IDs 353–360 ──
+    // Les quatre ci-dessous sont C→S : le serveur les ignore (aucune UI ni
+    // logique de tailleur de pierre / matchmaking / audio / glisser de curseur).
+    // Réf : Mojang per-packet `[cereal:packet]`, gophertunnel `v1.63.0` `packet/id.go`.
+
+    /// Recette du tailleur de pierre choisie par le joueur (C→S, 354).
+    pub const SERVERBOUND_STONECUTTER_SET_RECIPE: u32 = 0x162;
+    /// Annulation de matchmaking (C→S, 356, corps vide).
+    pub const SERVERBOUND_MATCHMAKING_CANCEL: u32 = 0x164;
+    /// Glisser-déposer de l'item tenu par le curseur (C→S, 358).
+    pub const SERVERBOUND_CURSOR_ITEM_DRAG: u32 = 0x166;
+    /// Enregistrement de contenu audio côté serveur (C→S, 360).
+    pub const SERVERBOUND_REGISTER_AUDIO_CONTENT: u32 = 0x168;
 }

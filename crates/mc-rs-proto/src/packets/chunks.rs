@@ -9,6 +9,11 @@ pub struct LevelChunk {
     pub sub_chunk_count: u32,
     pub cache_enabled: bool,
     pub payload: Vec<u8>, // serialized sub-chunks + biomes + borders + tiles
+    /// 2225 (`ClientBiomeUpdate`) : `false` comme dragonfly `v0.11.6`
+    /// (`server/session/chunk.go`, valeur zéro) sur gophertunnel `v1.63.0`.
+    /// Le client garde l'interprétation 2193 de la charge utile ; passer `true`
+    /// ferait écraser ses biomes par les nôtres, sans référence qui le fasse.
+    pub client_biome_update: bool,
 }
 
 impl LevelChunk {
@@ -27,6 +32,8 @@ impl LevelChunk {
         w.write_bool(self.cache_enabled);
         w.write_var_u32(0);
         w.write_byte_array(&self.payload);
+        // 2225 : booléen de fin de paquet (ordinal 7).
+        w.write_bool(self.client_biome_update);
         w.into_bytes()
     }
 }

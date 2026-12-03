@@ -179,6 +179,7 @@ impl Connection {
                         sub_chunk_count,
                         cache_enabled: false,
                         payload,
+                        client_biome_update: false,
                     };
                     responses.push(
                         self.encode_compressed_packet(packet_id::LEVEL_CHUNK, &chunk_pkt.encode()),

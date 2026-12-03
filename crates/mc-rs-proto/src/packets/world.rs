@@ -28,6 +28,10 @@ pub struct StartGame {
     pub editor_world_type: i32,
     pub created_in_editor: bool,
     pub exported_from_editor: bool,
+    /// 2225 (`EditorLevelMigrationVersion`, int8) : 0 = Legacy, 1 = EditorAchievements.
+    /// Absent en 2193 ; le client exige l'octet, inséré entre `ExportedFromEditor`
+    /// et `DayCycleLockTime`. Réf : gophertunnel `v1.63.0` `packet/start_game.go`.
+    pub editor_level_migration_version: i8,
     pub day_cycle_lock_time: i32,
     /// VarUInt32 depuis 2168 (Education Edition Offer).
     pub edu_offer: u32,
@@ -160,6 +164,8 @@ impl StartGame {
         w.write_var_i32(self.editor_world_type);
         w.write_bool(self.created_in_editor);
         w.write_bool(self.exported_from_editor);
+        // 2225 : int8, pas un VarInt. 0 = Legacy (aucune migration d'éditeur).
+        w.write_u8(self.editor_level_migration_version as u8);
         w.write_var_i32(self.day_cycle_lock_time);
         w.write_var_u32(self.edu_offer);
         w.write_bool(self.edu_features);
@@ -297,6 +303,7 @@ impl StartGame {
             editor_world_type: 0,
             created_in_editor: false,
             exported_from_editor: false,
+            editor_level_migration_version: 0,
             day_cycle_lock_time: 0,
             edu_offer: 0,
             edu_features: false,

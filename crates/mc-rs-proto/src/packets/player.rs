@@ -178,8 +178,13 @@ mod stack_request_action_id {
     pub const CRAFT_RECIPE_OPTIONAL: u8 = 15;
     pub const CRAFT_GRINDSTONE: u8 = 16;
     pub const CRAFT_LOOM: u8 = 17;
-    pub const CRAFT_NON_IMPLEMENTED: u8 = 18;
-    pub const CRAFT_RESULTS_DEPRECATED: u8 = 19;
+    /// 2225 : `CraftReservedAction` (Mojang) / `CRAFT_DISC_PRESS` (Cloudburst),
+    /// chaîne `ReservedID` + u8 `NumberOfCrafts`. Inséré avant les deux actions
+    /// de fin, qui se décalent de 18/19 à 19/20.
+    /// Réf : gophertunnel `v1.63.0` `protocol/item_stack.go`.
+    pub const CRAFT_RESERVED: u8 = 18;
+    pub const CRAFT_NON_IMPLEMENTED: u8 = 19;
+    pub const CRAFT_RESULTS_DEPRECATED: u8 = 20;
 }
 
 /// Index de variante Cereal → identifiant legacy : la liste des variantes
@@ -188,7 +193,7 @@ mod stack_request_action_id {
 fn stack_request_action_from_variant(variant: u32) -> Result<u8, ProtoReadError> {
     match variant {
         0..=6 => Ok(variant as u8),
-        7..=17 => Ok(variant as u8 + 2),
+        7..=18 => Ok(variant as u8 + 2),
         _ => Err(ProtoReadError::InvalidValue {
             what: "stack request action variant",
             value: i64::from(variant),
@@ -258,6 +263,7 @@ pub enum InventoryTransactionData {
         actor_runtime_id: u64,
         action_type: u32,
         hotbar_slot: i32,
+        hand: u8,
         item_in_hand: ItemStackWrapper,
         player_position: [f32; 3],
         click_position: [f32; 3],
@@ -268,6 +274,7 @@ pub enum InventoryTransactionData {
         hotbar_slot: i32,
         item_in_hand: ItemStackWrapper,
         head_position: [f32; 3],
+        hand: u8,
     },
     Unknown {
         transaction_type: u32,
@@ -446,6 +453,7 @@ fn decode_use_item_on_entity_transaction_data(
     let actor_runtime_id = reader.read_var_u64()?;
     let action_type = reader.read_var_i32()? as u32;
     let hotbar_slot = reader.read_var_i32()?;
+    let hand = reader.read_u8()?;
     let item_in_hand = decode_network_item_stack_descriptor(reader)?;
     let player_position = read_vec3(reader)?;
     let click_position = read_vec3(reader)?;
@@ -454,6 +462,7 @@ fn decode_use_item_on_entity_transaction_data(
         actor_runtime_id,
         action_type,
         hotbar_slot,
+        hand,
         item_in_hand,
         player_position,
         click_position,
@@ -468,12 +477,14 @@ fn decode_release_item_transaction_data(
     let hotbar_slot = reader.read_var_i32()?;
     let item_in_hand = decode_network_item_stack_descriptor(reader)?;
     let head_position = read_vec3(reader)?;
+    let hand = reader.read_u8()?;
     Ok(InventoryTransactionData::ReleaseItem {
         actions,
         action_type,
         hotbar_slot,
         item_in_hand,
         head_position,
+        hand,
     })
 }
 
@@ -698,6 +709,11 @@ fn decode_stack_request_action(
         }
         id::CRAFT_LOOM => {
             let _pattern = reader.read_string()?;
+            let _repetitions = reader.read_u8()?;
+            StackRequestAction::Unknown(action_id)
+        }
+        id::CRAFT_RESERVED => {
+            let _reserved_id = reader.read_string()?;
             let _repetitions = reader.read_u8()?;
             StackRequestAction::Unknown(action_id)
         }
@@ -1341,6 +1357,11 @@ impl AddPlayer {
         w.write_f32_le(0.0); // walk speed
                              // Entity links (none)
         w.write_var_u32(0);
+        // 2225 : PassengerOfBlock optionnel (bool de présence, puis BlockPos +
+        // Vec3 + 2 floats + u8). Nous ne faisons jamais asseoir personne sur un
+        // bloc : absent. Réf : gophertunnel `v1.63.0` `protocol/entity_link.go`
+        // (`PassengerOfBlockData`).
+        w.write_bool(false);
         // Device ID + OS
         w.write_string(""); // device_id
                             // Build Platform : même énumération que dans PlayerList.
@@ -1413,7 +1434,11 @@ impl AddActor {
         write_actor_metadata(&mut w, &self.metadata);
         w.write_var_u32(0); // synced int properties
         w.write_var_u32(0); // synced float properties
-        w.write_var_u32(0); // actor links
+                            // actor links (none)
+        w.write_var_u32(0);
+        // 2225 : PassengerOfBlock optionnel, en fin de paquet (bool de présence).
+        // Réf : gophertunnel `v1.63.0` `packet/add_actor.go`.
+        w.write_bool(false);
         w.into_bytes()
     }
 }
@@ -2277,7 +2302,8 @@ mod tests {
         assert_eq!(stack_request_action_from_variant(6).unwrap(), 6);
         assert_eq!(stack_request_action_from_variant(7).unwrap(), 9);
         assert_eq!(stack_request_action_from_variant(17).unwrap(), 19);
-        assert!(stack_request_action_from_variant(18).is_err());
+        assert_eq!(stack_request_action_from_variant(18).unwrap(), 20);
+        assert!(stack_request_action_from_variant(19).is_err());
     }
 }
 
